@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "VWAP + EMA trend → buy CE",
+  "description": "Intraday trend continuation: price above session VWAP with an EMA 9/20/50 up-stack, confirmed by volume or a breakout. Signal on the underlying; would buy the ATM call.",
+  "instrument": { "trade": { "segment": "OPTIONS", "optionType": "CE", "strike": "ATM", "strikeOffset": 0 } },
+  "timeframe": "5m",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "SCORE",
+    "minScore": 75,
+    "rules": [
+      { "id": "vwap", "type": "PRICE_VS_VWAP", "condition": "ABOVE", "required": true, "weight": 2 },
+      { "id": "ema-stack", "type": "EMA_RELATION", "relation": "STACK_UP", "fast": 9, "slow": 20, "long": 50, "required": true, "weight": 2 },
+      { "id": "volume", "type": "VOLUME_EXPANSION", "lookback": 20, "multiplier": 1.5 },
+      { "id": "breakout", "type": "BREAKOUT", "direction": "UP", "lookback": 20 }
+    ]
+  },
+  "exit": { "rules": [
+    { "id": "ema-cross-down", "type": "EMA_RELATION", "relation": "CROSS_BELOW", "fast": 9, "slow": 20, "long": 50 },
+    { "id": "lost-vwap", "type": "PRICE_VS_VWAP", "condition": "BELOW" }
+  ] },
+  "stopLoss": { "type": "PERCENT", "value": 0.3 },
+  "target": { "type": "R_MULTIPLE", "value": 2 },
+  "maxTradesPerDay": 3,
+  "timeWindow": { "start": "09:30", "end": "14:45", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 1000 }
+}

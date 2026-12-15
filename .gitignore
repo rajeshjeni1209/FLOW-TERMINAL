@@ -1,0 +1,50 @@
+# secrets (credentials and tokens come only from .env; the template is the only env file committed)
+.env
+.env.*
+!.env.example
+*.user
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# build output
+dist/
+build/
+bin/
+obj/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# dependencies
+node_modules/
+
+# local data (SQLite DB incl. cached Sahi token, WAL/SHM, imported scrip master, research DB, raw downloads)
+apps/server/data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db-shm
+*.db-wal
+
+# logs and temporary downloads
+logs/
+*.log
+tmp/
+temp/
+downloads/
+
+# large raw market-data archives
+raw/
+*.zip
+*.gz
+*.7z
+*.parquet
+
+# Playwright output
+test-results/
+playwright-report/

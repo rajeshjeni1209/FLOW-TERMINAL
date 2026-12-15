@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Range breakdown → buy PE",
+  "description": "Close below the 20-candle low, below session VWAP, on expanding volume. All three must pass. Would buy the ATM put.",
+  "instrument": { "trade": { "segment": "OPTIONS", "optionType": "PE", "strike": "ATM", "strikeOffset": 0 } },
+  "timeframe": "15m",
+  "direction": "BEARISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "breakdown", "type": "BREAKOUT", "direction": "DOWN", "lookback": 20 },
+      { "id": "vwap", "type": "PRICE_VS_VWAP", "condition": "BELOW" },
+      { "id": "volume", "type": "VOLUME_EXPANSION", "lookback": 20, "multiplier": 1.5 }
+    ]
+  },
+  "exit": { "rules": [ { "id": "ema-cross-up", "type": "EMA_RELATION", "relation": "CROSS_ABOVE", "fast": 9, "slow": 20, "long": 50 } ] },
+  "stopLoss": { "type": "PERCENT", "value": 0.4 },
+  "target": { "type": "R_MULTIPLE", "value": 1.5 },
+  "maxTradesPerDay": 2,
+  "timeWindow": { "start": "09:45", "end": "14:30", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 1000 }
+}

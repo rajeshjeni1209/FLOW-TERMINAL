@@ -1,0 +1,35 @@
+{
+  "name": "flow-terminal",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @flow/shared && npm run build -w @flow/server && npm run build -w @flow/web",
+    "lint": "npm run build -w @flow/shared && npm run lint -w @flow/server && npm run lint -w @flow/web",
+    "test": "npm run build -w @flow/shared && npm run test -w @flow/server",
+    "validate": "npm run build && npm run test",
+    "dev": "npm run build -w @flow/shared && concurrently -k -n server,web -c cyan,magenta \"npm run dev -w @flow/server\" \"npm run dev -w @flow/web\"",
+    "migrate": "npm run migrate -w @flow/server",
+    "strategy": "npm run strategy -w @flow/server --",
+    "backtest": "npm run backtest -w @flow/server --",
+    "research": "npm run research -w @flow/server --",
+    "options:archive": "npm run options:archive -w @flow/server --",
+    "rr-study": "npm run rr-study -w @flow/server --",
+    "forward:replay": "npm run forward:replay -w @flow/server --",
+    "forward:report": "npm run forward:report -w @flow/server --",
+    "risk": "npm run risk -w @flow/server --",
+    "autotrade:backtest": "npm run autotrade:backtest -w @flow/server --",
+    "e2e": "npm run test -w @flow/e2e --",
+    "e2e:ui": "npm run test:ui -w @flow/e2e",
+    "e2e:headed": "npm run test:headed -w @flow/e2e --",
+    "e2e:report": "npm run report -w @flow/e2e"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

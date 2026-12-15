@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Daily trend → equity long",
+  "description": "Positional: daily EMA up-stack, close above the 20-day VWAP and a new 20-day high.",
+  "instrument": { "trade": { "segment": "EQUITY" } },
+  "timeframe": "1d",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "ema-stack", "type": "EMA_RELATION", "relation": "STACK_UP", "fast": 9, "slow": 20, "long": 50 },
+      { "id": "vwap20", "type": "PRICE_VS_VWAP", "condition": "ABOVE", "lookback": 20 },
+      { "id": "high20", "type": "BREAKOUT", "direction": "UP", "lookback": 20 }
+    ]
+  },
+  "exit": { "rules": [ { "id": "ema-cross-down", "type": "EMA_RELATION", "relation": "CROSS_BELOW", "fast": 9, "slow": 20, "long": 50 } ] },
+  "stopLoss": { "type": "PERCENT", "value": 3 },
+  "target": { "type": "R_MULTIPLE", "value": 2 },
+  "maxTradesPerDay": 1,
+  "timeWindow": { "start": "09:15", "end": "15:15", "squareOff": "15:20" },
+  "risk": { "mode": "AMOUNT", "value": 2000 }
+}

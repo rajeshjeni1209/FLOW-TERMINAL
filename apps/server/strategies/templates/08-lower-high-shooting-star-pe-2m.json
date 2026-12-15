@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Lower-high shooting star (2m) → buy PE",
+  "description": "Mirror of the higher-low hammer: after a swing high, a shooting star that stays BELOW it (lower high), confirmed by a close below its low. The PE premium must hold above its prior low and PE volume must be building. 2m candles built from Sahi 1m data.",
+  "instrument": { "trade": { "segment": "OPTIONS", "optionType": "PE", "strike": "ATM", "strikeOffset": 0 } },
+  "timeframe": "2m",
+  "direction": "BEARISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "swing-rejection", "type": "SWING_REJECTION", "pattern": "SHOOTING_STAR", "swingLookback": 60, "minSwingAge": 3, "maxDistancePct": 0.5, "wickRatio": 2, "closePosition": 0.6, "minRangePct": 0.02, "confirmWithin": 3 },
+      { "id": "premium-holds", "type": "PREMIUM_DIVERGENCE", "mode": "HOLDS", "lookback": 10, "recent": 4 },
+      { "id": "premium-volume", "type": "VOLUME_BUILDUP", "recent": 3, "lookback": 20, "multiplier": 1.5, "source": "OPTION" }
+    ]
+  },
+  "exit": { "rules": [] },
+  "stopLoss": { "type": "PERCENT", "value": 20 },
+  "target": { "type": "R_MULTIPLE", "value": 2 },
+  "maxTradesPerDay": 3,
+  "timeWindow": { "start": "09:30", "end": "14:45", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 2000 }
+}

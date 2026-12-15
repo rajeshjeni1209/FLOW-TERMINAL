@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow Terminal breadth map</title>
+<meta name="claude:search" content="A dark, animated stock market breadth map for NSE stocks. Ranked stock lines flow through the trading day into an advance and decline split, then fan out to green gainer tiles and red loser tiles. Viewers play or scrub the day, filter by sector, search a symbol and paste their own data. Also called a market flow, advance-decline or heatmap dashboard.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b0d13;--pane:#12151e;--line:#2a2f3d;--ink:#f2f4f8;--dim:#a3abbd;--up:#2fdc9a;--dn:#ff5470}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2,p{margin:0}h2{font-size:24px;line-height:1.1;font-weight:600}
+.up{color:var(--up)}.dn{color:var(--dn)}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select,input[type=search]{min-height:44px;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:0 12px}
+button{cursor:pointer}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.wrap{padding-inline:max(16px,1.6vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between;padding-block:16px 12px}
+h1{font-size:32px;line-height:1.05;font-weight:700}
+header p{color:var(--dim);font-size:14px;margin-top:4px}
+.count{display:flex;gap:24px}.count div{font-size:14px;color:var(--dim)}
+.count b{display:block;font-size:36px;line-height:1;font-weight:700}
+.filters{display:flex;gap:8px;flex:0 1 420px}.filters>*{flex:1 1 0;width:0}
+@media(max-width:600px){.filters{flex-basis:100%}}
+</style>
+<header class="wrap">
+ <div><h1>Market flow</h1><p id="src">Sample data, not real market prices</p></div>
+ <div class="count"><div><b class="up" id="nUp">0</b>Advancing</div><div><b class="dn" id="nDn">0</b>Declining</div><div><b id="ratio">0</b>A/D ratio</div></div>
+ <div class="filters"><select id="sector" aria-label="Sector"></select><input id="find" type="search" list="syms" placeholder="Find symbol" aria-label="Find symbol" autocomplete="off"><datalist id="syms"></datalist></div>
+</header>
+
+<style>
+.stage{position:relative;margin-inline:max(16px,1.6vw)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#fx{pointer-events:none}
+.tiles{position:relative;pointer-events:none;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:414px}
+.side{display:grid;gap:5px;grid-auto-rows:88px;align-content:start}
+.tile{pointer-events:auto;position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;text-align:left;background:none;border:1px solid;border-radius:4px;padding:5px 8px;min-height:0;line-height:1.15;overflow:hidden}
+#tu .tile{border-color:#1f7d5c}#td .tile{border-color:#8d2c41}
+.tile:hover,#tu .tile.on,#td .tile.on{border-color:#fff}
+.tile b{display:block;max-width:100%;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile span{font-size:15px;font-weight:600}.tile small{display:block;font-size:13px;color:#d3d8e3;white-space:nowrap}
+.tile.off{visibility:hidden}
+@media(min-width:600px){.side{grid-template-columns:1fr 1fr}}
+@media(min-width:900px){
+ .tiles{padding:0;margin-left:47%;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:20px;height:max(630px,calc(100vh - 216px))}
+ .side{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));}
+ .tile{padding-block:3px;grid-row:var(--r);grid-column:var(--c)}
+}
+</style>
+<main class="stage" id="stage">
+ <canvas id="base" role="img" aria-label="Every stock ranked by percentage change through the day, split into advancing and declining"></canvas><canvas id="fx" aria-hidden="true"></canvas>
+ <div class="tiles"><div class="side" id="tu"></div><div class="side" id="td"></div></div>
+</main>
+
+<style>
+.dock{position:sticky;bottom:0;z-index:2;background:#12151eF5;border-top:1px solid var(--line);margin-top:16px;padding-block:8px max(8px,env(safe-area-inset-bottom))}
+.dock>div{display:flex;gap:12px;align-items:center}
+#play{width:76px;background:var(--ink);color:#0b0d13;font-weight:600;border:0}
+#scrub{flex:1;height:44px;accent-color:#fff;margin:0}
+#clock{font-size:24px;font-weight:700;width:62px;text-align:right}
+#speed{width:66px}
+#pick{font-size:15px;min-height:44px;color:var(--dim)}#pick b{color:var(--ink);font-size:17px}
+</style>
+<section class="dock wrap" aria-label="Playback">
+ <div><button id="play">Pause</button><input id="scrub" type="range" min="1" value="46" aria-label="Time of day"><button id="speed" aria-label="Playback speed">1×</button><span id="clock">13:05</span></div>
+ <p id="pick" aria-live="off"></p>
+</section>
+
+<style>
+.sec{padding-block:32px}
+#secs{margin-top:16px;display:grid;gap:4px 40px}
+@media(min-width:900px){#secs{grid-template-columns:1fr 1fr}}
+.row{display:grid;grid-template-columns:92px 1fr 58px;gap:12px;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0;text-align:left}
+.bar{display:flex;height:20px;gap:2px}.bar i{display:flex;align-items:center;padding-inline:6px;font:600 13px/1 inherit;font-style:normal;color:#0b0d13;background:var(--up);overflow:hidden}.bar i+i,.bar i.d{background:var(--dn);justify-content:end}
+.row em{font-style:normal;font-weight:600;text-align:right}
+details{border-top:1px solid var(--line);padding-block:12px 40px}summary{cursor:pointer;min-height:44px;line-height:44px;font-weight:600}
+details p{max-width:68ch;color:var(--dim);margin-bottom:12px}
+textarea{width:100%;height:170px;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:12px;font:16px/1.4 monospace}
+#msg{margin:8px 0;color:var(--ink)}
+</style>
+<section class="sec wrap"><h2>Sector breadth</h2><div id="secs"></div></section>
+<details class="wrap"><summary>Use your own data</summary>
+ <p>Paste a JSON array with one record per stock. Every stock needs the same number of prices. The oi list is optional and drives the build-up labels. In your app, call flowMap.setData(rows, times) once, then flowMap.push(time, prices, oi) for each new interval.</p>
+ <textarea id="paste" aria-label="Stock data as JSON" spellcheck="false"></textarea><p id="msg" role="status"></p>
+ <button id="load">Load data</button> <button id="reset">Back to sample</button>
+</details>
+
+<script>{
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LIST={Banks:'HDFCBANK ICICIBANK SBIN AXISBANK KOTAKBANK INDUSINDBK BANKBARODA PNB CANBK FEDERALBNK IDFCFIRSTB AUBANK',
+Finance:'BAJFINANCE BAJAJFINSV SHRIRAMFIN CHOLAFIN MUTHOOTFIN JIOFIN HDFCLIFE SBILIFE LICHSGFIN MANAPPURAM BSE CDSL ANGELONE',
+IT:'TCS INFY HCLTECH WIPRO TECHM LTIM COFORGE PERSISTENT MPHASIS KPITTECH',
+Auto:'MARUTI M&M EICHERMOT HEROMOTOCO BAJAJ-AUTO TVSMOTOR ASHOKLEY BOSCHLTD MOTHERSON BHARATFORG',
+Pharma:'SUNPHARMA CIPLA DRREDDY DIVISLAB LUPIN AUROPHARMA TORNTPHARM ZYDUSLIFE BIOCON APOLLOHOSP',
+FMCG:'HINDUNILVR ITC NESTLEIND BRITANNIA TATACONSUM DABUR MARICO GODREJCP COLPAL',
+Energy:'RELIANCE ONGC NTPC POWERGRID COALINDIA BPCL IOC GAIL TATAPOWER ADANIGREEN',
+Metals:'TATASTEEL JSWSTEEL HINDALCO VEDL SAIL NMDC JINDALSTEL NATIONALUM',
+Realty:'DLF GODREJPROP OBEROIRLTY PRESTIGE LODHA PHOENIXLTD',
+Consumer:'TITAN TRENT NYKAA ETERNAL DMART HAVELLS VOLTAS DIXON ASIANPAINT INDIGO',
+Industrial:'LT ABB SIEMENS BEL HAL BHEL CUMMINSIND POLYCAB ULTRACEMCO GRASIM'};
+const tlabel=i=>{const m=555+i*5;return String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+function sample(){
+ let s=20261; const R=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}, G=()=>R()+R()+R()+R()-2;
+ const n=76, walk=(v,d)=>{let x=0,a=[];for(let i=0;i<n;i++){x+=G()*v+d/n;a.push(x)}return a};
+ const mkt=walk(.07,-.35),out=[];
+ for(const k in LIST){const sec=walk(.1,G()*1.5);
+  for(const sym of LIST[k].split(' ')){const own=walk(.17,G()*2.4),gap=G()*.6,pc=Math.round(150+R()**2*5200),o=walk(.5,G()*9);
+   out.push({symbol:sym,sector:k,prevClose:pc,prices:own.map((v,i)=>+(pc*(1+(v+gap+sec[i]+mkt[i])/100)).toFixed(2)),oi:o.map(v=>Math.round(1e6*(1+v/100)))})}}
+ return [out,Array.from({length:n},(_,i)=>tlabel(i))];
+}
+let rows=[],times=[],uni=[],adv=[],dec=[],tf=46,step=-1,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,spd=1,sel='TITAN',sector='',dirty=true;
+const calm=!playing, SLOTS=20, chg=(r,i)=>r.c[i];
+const mix=(a,b,t)=>'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t))+')';
+const L=6,UP=[],DN=[];for(let i=0;i<L;i++){UP.push(mix([20,78,64],[52,232,164],i/(L-1)));DN.push(mix([92,28,46],[255,82,112],i/(L-1)))}
+const lev=c=>Math.min(L-1,Math.floor(Math.abs(c)/.45)), col=c=>(c>0?UP:DN)[lev(c)];
+const pct=c=>(c>0?'+':c<0?'−':'')+Math.abs(c).toFixed(2)+'%';
+function signal(r,i){if(!r.oi)return '';const u=r.c[i]>0,o=r.oi[i]>=r.oi[0];return u?(o?'Long build-up':'Short covering'):(o?'Short build-up':'Long unwinding')}
+function rank(i){const o=[...uni].sort((a,b)=>b.c[i]-a.c[i]);o.forEach((r,k)=>r.k[i]=k);adv[i]=o.filter(r=>r.c[i]>0).length;dec[i]=o.filter(r=>r.c[i]<0).length}
+function universe(){uni=rows.filter(r=>!sector||r.sector===sector);adv=[];dec=[];uni.forEach(r=>r.k=[]);times.forEach((_,i)=>rank(i));step=-1;dirty=true}
+function setData(d,t){
+ if(!Array.isArray(d)||!d.length)throw Error('Data must be a JSON array with at least one stock.');
+ const n=d[0].prices?.length;if(!(n>1))throw Error('Each stock needs at least two prices.');
+ d.forEach(r=>{if(!r.symbol||!(r.prevClose>0))throw Error('Each stock needs a symbol and a prevClose above zero.');if(!Array.isArray(r.prices)||r.prices.length!==n||!r.prices.every(Number.isFinite))throw Error(r.symbol+' needs '+n+' numeric prices.');if(r.oi&&(!Array.isArray(r.oi)||r.oi.length!==n))throw Error(r.symbol+' needs '+n+' oi values.')});
+ rows=d.map(r=>({...r,symbol:String(r.symbol),sector:String(r.sector||'Other'),prices:[...r.prices],oi:r.oi&&[...r.oi],c:r.prices.map(p=>(p/r.prevClose-1)*100)}));
+ times=t?.length===n?[...t]:Array.from({length:n},(_,i)=>tlabel(i));sector='';tf=n-1;
+ if(!rows.some(r=>r.symbol===sel))sel=rows[0].symbol;
+ $('sector').innerHTML='<option value="">All sectors</option>'+[...new Set(rows.map(r=>r.sector))].map(s=>`<option>${esc(s)}</option>`).join('');
+ $('syms').innerHTML=rows.map(r=>`<option value="${esc(r.symbol)}">`).join('');$('scrub').max=n-1;universe();
+}
+function push(time,prices,oi={}){const live=tf>=times.length-1.01;times.push(time);const i=times.length-1;rows.forEach(r=>{const p=prices[r.symbol]??r.prices[i-1];r.prices.push(p);r.c.push((p/r.prevClose-1)*100);if(r.oi)r.oi.push(oi[r.symbol]??r.oi[i-1])});rank(i);$('scrub').max=i;if(live){tf=i;step=-1}dirty=true}
+window.flowMap={setData(d,t){setData(d,t);$('src').textContent='Your data';playing=false;label()},push};
+
+for(const id of ['tu','td'])$(id).innerHTML=Array.from({length:SLOTS},(_,k)=>`<button class="tile off" style="--c:${k%4+1};--r:${id==='tu'?(k>>2)+1:5-(k>>2)}"><b></b><span></span><small></small></button>`).join('');
+const tiles=['tu','td'].map(id=>[...$(id).children]);
+function label(){$('play').textContent=playing?'Pause':'Play'}
+function choose(s){sel=s;step=-1;dirty=true}
+function refresh(i){
+ const o=[...uni].sort((a,b)=>a.k[i]-b.k[i]),u=o.filter(r=>r.c[i]>0),d=o.filter(r=>r.c[i]<0).reverse();
+ [u,d].forEach((a,s)=>tiles[s].forEach((el,k)=>{const r=a[k];el.r=r;el.classList.toggle('off',!r);if(!r)return;const[b,p,m]=el.children;b.textContent=r.symbol;p.textContent=pct(r.c[i]);p.className=s?'dn':'up';m.textContent=signal(r,i);el.classList.toggle('on',r.symbol===sel)}));
+ $('nUp').textContent=adv[i];$('nDn').textContent=dec[i];$('ratio').textContent=dec[i]?(adv[i]/dec[i]).toFixed(2):'–';
+ $('clock').textContent=times[i];$('scrub').setAttribute('aria-valuetext',times[i]);
+ const r=rows.find(r=>r.symbol===sel);
+ if(r){const h=r.prices.slice(0,i+1),inn=uni.includes(r);$('pick').innerHTML=`<b>${esc(r.symbol)}</b> ₹${r.prices[i].toLocaleString('en-IN')} <span class="${r.c[i]>0?'up':'dn'}">${pct(r.c[i])}</span> · ${inn?`Rank ${r.k[i]+1} of ${uni.length}`:'Outside this sector'} · ${esc(signal(r,i))} · Low ₹${Math.min(...h).toLocaleString('en-IN')} · High ₹${Math.max(...h).toLocaleString('en-IN')}`}
+ const g={};rows.forEach(r=>{const x=g[r.sector]??={u:0,d:0,s:0,n:0};if(r.c[i]>0)x.u++;else if(r.c[i]<0)x.d++;x.s+=r.c[i];x.n++});
+ $('secs').innerHTML=Object.entries(g).sort((a,b)=>b[1].s/b[1].n-a[1].s/a[1].n).map(([k,x])=>`<button class="row" data-s="${esc(k)}" aria-label="${esc(k)}: ${x.u} advancing, ${x.d} declining"><span>${esc(k)}</span><span class="bar">${x.u?`<i style="flex:${x.u}">${x.u}</i>`:''}${x.d?`<i class="d" style="flex:${x.d}">${x.d}</i>`:''}</span><em class="${x.s>0?'up':'dn'}">${pct(x.s/x.n)}</em></button>`).join('');
+}
+const bc=$('base').getContext('2d'),fc=$('fx').getContext('2d');let geo={};
+function measure(){
+ const st=$('stage').getBoundingClientRect(),W=st.width,H=st.height,q=Math.min(devicePixelRatio||1,2);
+ for(const c of [$('base'),$('fx')]){c.width=W*q;c.height=H*q;c.getContext('2d').setTransform(q,0,0,q,0,0)}
+ const wide=innerWidth>=900, box=e=>{const b=e.getBoundingClientRect();return{x:b.left-st.left,y:b.top-st.top,w:b.width,h:b.height}};
+ geo={W,H,wide,rw:wide?W*.31:W,rh:wide?H:300,sw:W*.07,boxes:tiles.map(a=>a.map(box)),up:box($('tu')),dn:box($('td'))};dirty=true;
+}
+const curve=(g,a)=>{g.moveTo(a[0],a[1]);g.bezierCurveTo(...a.slice(2))};
+let paths=[];
+function fan(x,y,b){const g=geo;return g.wide?(()=>{const X=b.x,Y=b.y+b.h*b.f,m=(X-x)/2;return[x,y,x+m,y,X-m,Y,X,Y]})():(()=>{const X=b.x+b.w/2,Y=b.y,m=(Y-y)/2;return[x,y,x,y+m,X,Y-m,X,Y]})()}
+function draw(){
+ const g=geo,c=bc,N=uni.length,i1=Math.ceil(tf),i0=Math.floor(tf),f=tf-i0,now=Math.round(tf);
+ c.clearRect(0,0,g.W,g.H);if(!N)return;
+ const span=Math.max(8,Math.min(40,tf)),s0=tf-span,X=i=>(i-s0)/span*g.rw,Y=k=>(k+.5)/N*g.rh,from=Math.max(0,Math.floor(s0));
+ const at=(a)=>a[i0]+(a[i1]-a[i0])*f;
+ c.save();c.beginPath();c.rect(0,0,g.rw,g.rh);c.clip();
+ c.lineWidth=Math.max(1,Math.min(6,g.rh/N*.42));
+ const B=Array.from({length:L*2},()=>[]);
+ for(const r of uni)for(let i=from;i<i1;i++)B[(r.c[i+1]>0?0:L)+lev(r.c[i+1])].push(r,i);
+ B.forEach((a,b)=>{if(!a.length)return;c.strokeStyle=b<L?UP[b]:DN[b-L];c.beginPath();for(let j=0;j<a.length;j+=2){const r=a[j],i=a[j+1],x=X(i),x2=X(i+1),m=(x+x2)/2,y=Y(r.k[i]),y2=Y(r.k[i+1]);c.moveTo(x,y);c.bezierCurveTo(m,y,m,y2,x2,y2)}c.stroke()});
+ const line=(fn,w)=>{c.strokeStyle='#fff';c.lineWidth=w;c.beginPath();for(let i=from;i<=i1;i++){const x=X(i),y=fn(i);if(i===from)c.moveTo(x,y);else{const p=X(i-1),m=(p+x)/2;c.bezierCurveTo(m,fn(i-1),m,y,x,y)}}c.stroke()};
+ const pr=uni.find(r=>r.symbol===sel);
+ line(i=>adv[i]/N*g.rh,1.5);
+ if(pr){c.setLineDash([]);c.shadowColor='#000';c.shadowBlur=4;line(i=>Y(pr.k[i]),3);c.shadowBlur=0}
+ c.restore();
+ // rank strip
+ const ay=at(adv)/N,order=[...uni].sort((a,b)=>a.k[now]-b.k[now]),sx=g.rw,sy=g.rh+30,sh=34;
+ order.forEach((r,k)=>{c.fillStyle=r===pr?'#fff':col(r.c[now]);g.wide?c.fillRect(sx,k/N*g.H,g.sw,Math.max(1,g.H/N-1.2)):c.fillRect(k/N*g.W,sy,Math.max(1,g.W/N-1),sh)});
+ const nu=Math.min(SLOTS,adv[now]),nd=Math.min(SLOTS,dec[now]),vis=k=>g.boxes[k].length;
+ c.strokeStyle='#fff';c.lineWidth=1.5;
+ const br=(a,b)=>g.wide?c.strokeRect(sx,a/N*g.H+.7,g.sw,(b-a)/N*g.H-1.4):c.strokeRect(a/N*g.W+.7,sy,(b-a)/N*g.W-1.4,sh);
+ if(nu)br(0,nu);if(nd)br(N-nd,N);
+ // fans
+ paths=[];[[nu,0],[nd,1]].forEach(([n,s])=>{for(let k=0;k<n;k++){const p=s?N-1-k:k,b0=g.boxes[s][k],b=g.wide?{...g.boxes[s][k&~3],f:s?.8-(k%4)*.2:.2+(k%4)*.2}:b0,r=order[p],a=g.wide?fan(sx+g.sw,(p+.5)/N*g.H,b):fan((p+.5)/N*g.W,sy+sh,b);
+   const direct=g.wide||k<(g.W>=568?2:1);const on=r===pr;
+   if(direct||on){c.strokeStyle=on?'#fff':col(r.c[now]);c.lineWidth=on?2:1.2;c.globalAlpha=on?1:.85;c.beginPath();curve(c,a);c.stroke();c.globalAlpha=1;if(direct)paths.push([a,s,k])}
+   else{const e=fan((p+.5)/N*g.W,sy+sh,{x:s?g.dn.x:g.up.x,w:g.up.w*(1),y:g.up.y});const q=(k+.5)/n;e[4]=e[6]=(s?g.dn.x+g.dn.w*(1-q):g.up.x+g.up.w*q);c.strokeStyle=col(r.c[now]);c.lineWidth=1;c.globalAlpha=.4;c.beginPath();curve(c,e);c.stroke();c.globalAlpha=1}
+ }});
+ // boundary carried through to the tiles
+ c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();
+ if(g.wide){const y=ay*g.H,x=sx+g.sw,X2=g.up.x-6,m=(X2-x)/2,ym=(g.up.y+g.up.h+g.dn.y)/2;c.moveTo(sx,y);c.lineTo(x,y);c.bezierCurveTo(x+m,y,X2-m,ym,X2,ym);c.lineTo(g.W,ym)}
+ else{const x=ay*g.W,y=sy+sh,Y2=g.up.y-4,xm=g.W/2,m=(Y2-y)/2;c.moveTo(x,sy);c.lineTo(x,y);c.bezierCurveTo(x,y+m,xm,Y2-m,xm,Y2);c.lineTo(xm,g.H)}
+ c.stroke();
+ c.font='600 14px "IBM Plex Sans Condensed",sans-serif';c.fillStyle='#d3d8e3';
+ if(!g.wide){c.fillText('Strongest',0,sy-8);c.textAlign='right';c.fillText('Weakest',g.W,sy-8);c.textAlign='left'}
+ // tiles: price path as bars from the previous close
+ tiles.forEach((a,s)=>a.forEach((el,k)=>{const r=el.r;if(!r)return;const b=g.boxes[s][k];c.fillStyle=s?'#2a1019':'#0c2720';c.fillRect(b.x,b.y,b.w,b.h);
+  const n=Math.min(now+1,36),st=now+1-n;let mx=.2;for(let j=st;j<=now;j++)mx=Math.max(mx,Math.abs(r.c[j]));
+  const side=b.h<84,top=b.y+(side?26:57),hh=b.h-(side?32:61),bx=b.x+(side?102:6),bw=b.w-(side?108:12);if(hh<8||bw<20)return;let lo=0,hi=0;for(let j=st;j<=now;j++){lo=Math.min(lo,r.c[j]);hi=Math.max(hi,r.c[j])}const rg=hi-lo||1,z=top+hi/rg*hh,w=bw/n;
+  for(let j=0;j<n;j++){const v=r.c[st+j],h=v/rg*hh;c.fillStyle=v>0?'#2fdc9a':'#ff5470';c.fillRect(bx+j*w,h>0?z-h:z,Math.max(1,w-.7),Math.max(1,Math.abs(h)))}
+ }));
+}
+function dots(t){const g=geo;fc.clearRect(0,0,g.W,g.H);fc.fillStyle='#fff';for(const[a,s,k]of paths){const u=((t/2600+k*.37+s*.2)%1),v=1-u,bz=o=>v*v*v*a[o]+3*v*v*u*a[o+2]+3*v*u*u*a[o+4]+u*u*u*a[o+6];fc.globalAlpha=Math.sin(u*Math.PI)*.9;fc.beginPath();fc.arc(bz(0),bz(1),1.7,0,7);fc.fill()}fc.globalAlpha=1}
+let last=0;
+function frame(t){requestAnimationFrame(frame);const dt=Math.min(100,t-last);if(dt<30)return;last=t;
+ if(playing){tf=Math.min(times.length-1,tf+dt/900*spd);dirty=true;if(tf>=times.length-1){playing=false;label()}}
+ const i=Math.round(tf);if(i!==step){step=i;refresh(i);dirty=true}
+ if(dirty){$('scrub').value=i;draw();dirty=false}
+ if(!calm)dots(t)}
+$('play').onclick=()=>{if(!playing&&tf>=times.length-1)tf=1;playing=!playing;label()};
+$('speed').onclick=e=>{spd=spd===4?1:spd*2;e.currentTarget.textContent=spd+'×'};
+$('scrub').oninput=e=>{playing=false;label();tf=+e.target.value;dirty=true};
+const bySector=s=>{sector=s;$('sector').value=s;universe()};
+$('sector').onchange=e=>bySector(e.target.value);
+$('find').oninput=e=>{const v=e.target.value.trim().toUpperCase(),r=rows.find(r=>r.symbol.toUpperCase()===v);if(r){if(sector&&r.sector!==sector)bySector('');choose(r.symbol)}};
+$('secs').onclick=e=>{const b=e.target.closest('.row');if(b){bySector(sector===b.dataset.s?'':b.dataset.s);$('stage').scrollIntoView({behavior:calm?'auto':'smooth'})}};
+tiles.flat().forEach(el=>el.onclick=()=>el.r&&choose(el.r.symbol));
+$('base').onclick=e=>{const g=geo,x=e.offsetX,y=e.offsetY,N=uni.length;let i=Math.round(tf),p=-1;
+ if(x<=g.rw&&y<=g.rh){const sp=Math.max(8,Math.min(40,tf));i=Math.max(0,Math.min(i,Math.round(tf-sp+x/g.rw*sp)));p=y/g.rh*N}
+ else if(g.wide&&x<g.rw+g.sw)p=y/g.H*N;else if(!g.wide&&y>g.rh+20&&y<g.rh+70)p=x/g.W*N;
+ const r=uni.find(r=>r.k[i]===Math.floor(p));if(r)choose(r.symbol)};
+$('paste').value=JSON.stringify([{symbol:'TCS',sector:'IT',prevClose:3000,prices:[3005,3018,3024],oi:[100,104,109]},{symbol:'SBIN',sector:'Banks',prevClose:800,prices:[798,795,791],oi:[100,103,107]}],null,1);
+$('load').onclick=()=>{try{flowMap.setData(JSON.parse($('paste').value));$('msg').textContent='Loaded '+rows.length+' stocks.';scrollTo(0,0)}catch(e){$('msg').textContent='Could not load this: '+e.message}};
+const boot=()=>{setData(...sample());tf=46;$('src').textContent='Sample data, not real market prices';label()};
+$('reset').onclick=()=>{boot();$('msg').textContent='Sample data is back.'};
+boot();measure();const ro=new ResizeObserver(measure);ro.observe($('stage'));document.fonts?.ready.then(()=>dirty=true);requestAnimationFrame(frame);
+}</script>
+</body></html>

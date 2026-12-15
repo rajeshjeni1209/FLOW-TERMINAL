@@ -1,0 +1,46 @@
+{
+  "name": "@flow/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "migrate": "tsx src/db/migrate.ts",
+    "strategy": "tsx src/cli/strategy.ts",
+    "backtest": "tsx src/cli/backtest.ts",
+    "research": "tsx src/cli/research.ts",
+    "options:archive": "tsx src/cli/options-archive.ts",
+    "rr-study": "tsx src/cli/rr-study.ts",
+    "forward:replay": "tsx src/cli/forward-replay.ts",
+    "forward:report": "tsx src/cli/forward-report.ts",
+    "risk": "tsx src/cli/risk.ts",
+    "autotrade:backtest": "tsx src/cli/autotrade-backtest.ts"
+  },
+  "dependencies": {
+    "@flow/shared": "0.1.0",
+    "better-sqlite3": "^13.2.0",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.9",
+    "otpauth": "^9.6.0",
+    "pino": "^10.4.0",
+    "protobufjs": "^8.8.1",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "RESEARCH CANDIDATE (not validated): 5m breakdown short, morning",
+  "description": "Best design-period result of the PRICE research grid (Sensex 5m, 2024-09-02 → 2025-12-31): PF 1.08, below the 1.1 bar — NOT recommended. Kept for forward testing only. Index-level P&L as a futures proxy.",
+  "instrument": { "trade": { "segment": "FUTURES" } },
+  "timeframe": "5m",
+  "direction": "BEARISH",
+  "entry": { "logic": "ALL", "rules": [
+    { "id": "breakdown12", "type": "BREAKOUT", "direction": "DOWN", "lookback": 12 },
+    { "id": "ema9-below-20", "type": "EMA_RELATION", "relation": "FAST_BELOW_SLOW", "fast": 9, "slow": 20, "long": 50 }
+  ] },
+  "exit": { "rules": [] },
+  "stopLoss": { "type": "PERCENT", "value": 0.4 },
+  "target": { "type": "R_MULTIPLE", "value": 3 },
+  "maxTradesPerDay": 2,
+  "timeWindow": { "start": "09:30", "end": "11:30", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 5000 }
+}

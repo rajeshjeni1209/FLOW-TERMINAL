@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "name": "Futures long build-up (live)",
+  "description": "Pick a FUTURES contract as the instrument. OI rising with a breakout = long build-up. The bid/ask imbalance rule is live-only (Sahi has no historical order book), so this strategy never signals in a backtest.",
+  "instrument": { "trade": { "segment": "FUTURES" } },
+  "timeframe": "15m",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "SCORE",
+    "minScore": 70,
+    "rules": [
+      { "id": "oi-up", "type": "OI_CHANGE", "condition": "INCREASE", "minPercent": 1, "lookback": 4, "required": true },
+      { "id": "breakout", "type": "BREAKOUT", "direction": "UP", "lookback": 10 },
+      { "id": "bid-heavy", "type": "BID_ASK_IMBALANCE", "condition": "BID_HEAVY", "threshold": 0.2 }
+    ]
+  },
+  "exit": { "rules": [ { "id": "below-vwap", "type": "PRICE_VS_VWAP", "condition": "BELOW" } ] },
+  "stopLoss": { "type": "PERCENT", "value": 0.5 },
+  "target": { "type": "PERCENT", "value": 1 },
+  "maxTradesPerDay": 2,
+  "timeWindow": { "start": "09:30", "end": "14:30", "squareOff": "15:15" },
+  "risk": { "mode": "PERCENT_OF_CAPITAL", "value": 1, "capital": 200000 }
+}

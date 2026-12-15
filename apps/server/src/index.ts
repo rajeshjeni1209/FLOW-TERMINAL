@@ -1,0 +1,137 @@
+import Fastify, { type FastifyError } from 'fastify';
+import { config } from './config.js';
+import { sqliteDb } from './db/database.js';
+import { SahiAuthService, SahiAuthenticationError } from './infrastructure/SahiAuthService.js';
+import { SahiInstrumentProvider } from './infrastructure/SahiInstrumentProvider.js';
+import { SahiMarketDataProvider } from './infrastructure/SahiMarketDataProvider.js';
+import { SahiApiError, SahiRestMarketDataProvider } from './infrastructure/SahiRestMarketDataProvider.js';
+import { TickBatchRepository } from './infrastructure/TickBatchRepository.js';
+import { Gateway } from './api/Gateway.js';
+import { HttpError, type AppContext } from './api/http.js';
+import { marketRoutes } from './api/routes/market.js';
+import { watchlistRoutes } from './api/routes/watchlists.js';
+import { tradingRoutes } from './api/routes/trading.js';
+import { strategyRoutes } from './api/routes/strategies.js';
+import { StrategyService } from './strategy/service.js';
+import { BacktestService } from './backtest/service.js';
+import { backtestRoutes } from './api/routes/backtests.js';
+import { forwardRoutes } from './api/routes/forward.js';
+import { ForwardRunner } from './forward/runner.js';
+import { ForwardRepository } from './forward/repository.js';
+import { OrderFlowAnalytics } from './application/OrderFlowAnalytics.js';
+import { AnalyticsEngine } from './application/AnalyticsEngine.js';
+import { PaperTradingEngine } from './application/PaperTradingEngine.js';
+import { BacktestEngine } from './application/BacktestEngine.js';
+import { SettingsStore } from './settings/settings.js';
+import { MarketFlowService } from './marketflow/service.js';
+import { marketFlowRoutes } from './api/routes/marketflow.js';
+import { HeatmapService } from './heatmap/service.js';
+import { heatmapRoutes } from './api/routes/heatmap.js';
+import { OrderBlockService } from './analysis/orderBlockService.js';
+import { analysisRoutes } from './api/routes/analysis.js';
+
+const app = Fastify({ logger: { level: config.LOG_LEVEL } });
+
+// Compose everything before listening so no request can reach an unassigned dependency.
+const auth = new SahiAuthService();
+const ticks = new TickBatchRepository();
+const gateway = new Gateway(app.server);
+const orderFlow = new OrderFlowAnalytics();
+const forwardEvents = new ForwardRepository();
+const settings = new SettingsStore();
+// Market Flow streams ~436 instruments; those are summarised into minute snapshots instead of being
+// stored tick-by-tick or forwarded to browsers, unless the UI asked for the instrument itself.
+let marketFlow: MarketFlowService | undefined;
+const stream: SahiMarketDataProvider = new SahiMarketDataProvider(auth, (tick) => {
+  marketFlow?.onTick(tick);
+  if (marketFlow?.handles(tick.instrumentId) && !stream.isRequested(tick.instrumentId)) return;
+  ticks.enqueue(tick);
+  gateway.publish(tick);
+  if (tick.quote) gateway.publishOrderFlow(orderFlow.update(tick));
+}, (e) => forwardEvents.event(e.type === 'CONNECTED' ? 'WS_CONNECTED' : 'WS_DISCONNECTED', { code: e.code ?? null }));
+const rest = new SahiRestMarketDataProvider(auth);
+marketFlow = new MarketFlowService({ rest, stream, gateway, settings, log: (msg, extra) => app.log.info(extra ?? {}, msg) });
+const strategies = new StrategyService(rest, gateway, orderFlow);
+const ctx: AppContext = {
+  instruments: new SahiInstrumentProvider(),
+  stream,
+  rest,
+  gateway,
+  orderFlow,
+  analytics: new AnalyticsEngine(),
+  paper: new PaperTradingEngine(),
+  backtester: new BacktestEngine(),
+  strategies,
+  backtests: new BacktestService(rest),
+  forward: new ForwardRunner({ service: strategies, rest, stream, gateway, log: (msg, extra) => app.log.info(extra ?? {}, msg) }),
+  marketFlow,
+  heatmap: new HeatmapService({ rest, marketFlow, settings, log: (msg, extra) => app.log.info(extra ?? {}, msg) }),
+  orderBlocks: new OrderBlockService({ rest, settings }),
+  settings
+};
+
+app.setErrorHandler((error: FastifyError, request, reply) => {
+  if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message, ...(error.details ? { details: error.details } : {}) });
+  if (error instanceof SahiApiError) {
+    request.log.warn({ status: error.status, code: error.code }, error.message);
+    const code = error.status === 401 || error.status === 403 ? 401 : error.status === 429 ? 429 : 502;
+    const message = error.status === 429 ? `Sahi rate limit reached — try again in a few seconds. (${error.message})` : error.message;
+    return reply.code(code).send({ error: message, upstreamStatus: error.status, code: error.code });
+  }
+  if (error instanceof SahiAuthenticationError) return reply.code(401).send({ error: error.message, code: error.code });
+  if (error.validation || (error.statusCode && error.statusCode < 500)) return reply.code(error.statusCode ?? 400).send({ error: error.message });
+  request.log.error(error);
+  return reply.code(500).send({ error: 'Internal server error' });
+});
+
+app.get('/api/health', async () => ({
+  ok: true,
+  provider: 'Sahi',
+  dataMode: 'REAL',
+  credentialsConfigured: Boolean(config.SAHI_KEY_ID && config.SAHI_SECRET),
+  scripMasterImportedAt: ctx.instruments.lastImportedAt(),
+  staleSignalsDisabled: true,
+  realOrdersEnabled: false
+}));
+marketRoutes(app, ctx);
+watchlistRoutes(app, ctx);
+tradingRoutes(app, ctx);
+strategyRoutes(app, ctx);
+backtestRoutes(app, ctx);
+forwardRoutes(app, ctx);
+marketFlowRoutes(app, ctx);
+heatmapRoutes(app, ctx);
+analysisRoutes(app, ctx);
+
+await app.listen({ port: config.PORT, host: '127.0.0.1' });
+await ctx.forward.start();
+void marketFlow.start().catch(error => app.log.error({ err: error }, 'Market Flow failed to start'));
+ctx.heatmap.start();
+
+if (!config.SAHI_KEY_ID || !config.SAHI_SECRET) app.log.warn('SAHI_KEY_ID / SAHI_SECRET are not set in .env — live data is unavailable until they are.');
+
+void ctx.instruments.refreshIfStale()
+  .then(count => app.log.info(count ? { count } : {}, count ? 'Sahi scrip master imported' : 'Sahi scrip master is current; skipped download'))
+  .catch(error => app.log.error({ err: error }, 'Sahi scrip master import failed'));
+
+const statusTimer = setInterval(() => gateway.publishStatus({ provider: 'Sahi', ...stream.status() }), 1000);
+statusTimer.unref();
+
+let shuttingDown = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ signal }, 'Shutting down');
+    clearInterval(statusTimer);
+    ctx.forward.stop();
+    marketFlow?.stop();
+    ctx.heatmap.stop();
+    stream.stop();
+    gateway.close();
+    ticks.stop();
+    await app.close();
+    sqliteDb.close();
+    process.exit(0);
+  });
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Lower-high shooting star SHORT (2m, index-level edge)",
+  "description": "The only setup with a gross edge that held out of sample (2026) and on Nifty: lower-high shooting star confirmed by a close below its low, fixed 0.2% stop, 1:3 target. Gross PF 1.22–1.31, ~₹360–540 per lot-trade BEFORE costs — futures costs (~₹490 + slippage) erase it, so it only makes sense through a cheaper vehicle (PE buying) — to be proven in the forward test. Index-level signal; P&L here is a futures proxy.",
+  "instrument": { "trade": { "segment": "FUTURES" } },
+  "timeframe": "2m",
+  "direction": "BEARISH",
+  "entry": { "logic": "ALL", "rules": [
+    { "id": "lower-high-star", "type": "SWING_REJECTION", "pattern": "SHOOTING_STAR", "swingLookback": 60, "minSwingAge": 3, "maxDistancePct": 0.5, "wickRatio": 2, "closePosition": 0.6, "minRangePct": 0.02, "confirmWithin": 3 }
+  ] },
+  "exit": { "rules": [] },
+  "stopLoss": { "type": "PERCENT", "value": 0.2 },
+  "target": { "type": "R_MULTIPLE", "value": 3 },
+  "maxTradesPerDay": 3,
+  "timeWindow": { "start": "09:30", "end": "14:45", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 5000 }
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Higher-low hammer (2m) → buy CE",
+  "description": "Price action like the user's chart: after a swing low, a hammer that holds ABOVE it (higher low, ≤0.5% away, swing low ≥3 candles older), confirmed when a later candle closes above the hammer high (within 3 candles). The CE premium must hold above its prior 10-candle low over the last 4 candles, and CE traded volume must be building. 2m candles are built from Sahi 1m data.",
+  "instrument": { "trade": { "segment": "OPTIONS", "optionType": "CE", "strike": "ATM", "strikeOffset": 0 } },
+  "timeframe": "2m",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "swing-rejection", "type": "SWING_REJECTION", "pattern": "HAMMER", "swingLookback": 60, "minSwingAge": 3, "maxDistancePct": 0.5, "wickRatio": 2, "closePosition": 0.6, "minRangePct": 0.02, "confirmWithin": 3 },
+      { "id": "premium-holds", "type": "PREMIUM_DIVERGENCE", "mode": "HOLDS", "lookback": 10, "recent": 4 },
+      { "id": "premium-volume", "type": "VOLUME_BUILDUP", "recent": 3, "lookback": 20, "multiplier": 1.5, "source": "OPTION" }
+    ]
+  },
+  "exit": { "rules": [] },
+  "stopLoss": { "type": "PERCENT", "value": 20 },
+  "target": { "type": "R_MULTIPLE", "value": 2 },
+  "maxTradesPerDay": 3,
+  "timeWindow": { "start": "09:30", "end": "14:45", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 2000 }
+}

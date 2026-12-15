@@ -1,0 +1,527 @@
+# Development Status
+
+_Last updated: 2026-12-15. Project rules and stack: see `CLAUDE.md` (single source of truth)._
+
+## Current status
+| Stage | Status |
+| --- | --- |
+| Phase 1 — Foundation | **Done.** Real Sahi data flowing: auth (token cached until 06:00 IST), scrip master, tick stream with reconnect, REST quotes/candles/option chain, live terminal UI. |
+| Stage 1 — Strategy engine | **Done** (2026-12-15). JSON-config strategies, 6 rules with PASS/FAIL/NO_DATA, score, freshness, invalidation, API + UI + CLI validator; 64 tests passing. Fresh-signal path not yet observed live during market hours. |
+| Stage 2 — Backtest on historical data | **Done** (2026-12-15), started on the user's request to backtest + research a strategy. Backtester, charges, CLI, UI, history probe, strategy research. See Stage 2 section. |
+| Stage 3 — Live forward test | **Built** (2026-12-15): runner, signal log, outcomes, daily report, replay; live run started on Sensex (strategy #8). Evidence accumulates daily. |
+| Stage 4 — Paper trading | **Next** — waiting for "next stage" (a basic manual paper ticket exists from earlier work). |
+| Auto trading (replaces Stage 5) | Step 1 risk engine done; **Step 2 backtest: design failed (2–3 trades in 399 sessions), unseen 30 % untouched** — waiting for the user's decision. |
+| Analytics track — Market Flow | **Done** (2026-12-15). See "Analytics track" below. |
+| Analytics track — Market heatmap | **Done** (2026-12-15). |
+| Analytics track — Order blocks | **Done** (2026-12-15). Next: liquidity → order-book heatmap → scanner, each on the user's OK. |
+
+Last validation: `scripts\validate.ps1` — build ✔, type-check ✔, 154/154 tests ✔.
+
+## Decisions
+- **Product:** FLOW TERMINAL, a local multi-asset trading analytics terminal for the Indian market (NSE/BSE). Instruments are never hardcoded: indices (Sensex, Nifty, BankNifty, FinNifty), stocks, futures and CE/PE options are supported equally. Sensex is only the first instrument tested.
+- **Stack:** Node.js LTS + TypeScript, Fastify, ws, pino, zod, better-sqlite3 + Drizzle ORM, Vitest. Frontend: React + Vite + TypeScript + Tailwind + TradingView Lightweight Charts. npm workspaces: `apps/server`, `apps/web`, `packages/shared`. (Replaces the original .NET/ASP.NET/EF Core/xUnit plan; the unused `Flow.*` .NET leftovers were deleted 2026-12-15.)
+- **Data provider:** Sahi API first (https://docs.sahi.com/), Dhan (paid Data API plan) later. Both behind `MarketDataProvider`, `InstrumentProvider`, `OptionChainProvider`, `HistoricalDataProvider`, `MarketDepthProvider`.
+- **Sahi:** market-data-only key; token expires 06:00 IST; a regular key must be approved each trading day (TOTP keys excepted); prices in paise; `instrument_id` from the scrip master; tick stream max 5 connections per token.
+- **Credentials:** `SAHI_KEY_ID`, `SAHI_SECRET` (optional `SAHI_TOTP_SECRET`; later `DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN`) from environment variables only. Never hardcoded, never committed.
+- **Budget:** max Rs 2,000 per month; ask before adding any paid dependency.
+- **Hard rules:** real Sahi data only (no fake/mock live data, no invented endpoints/fields/IDs, unverified ⇒ UNVERIFIED); no real order placement code in current stages; signals are analytical, stale data ⇒ warning and no new signals; estimates labelled, broker depth ≠ full book; batch SQLite writes, don't block the event loop; build + lint + tests after every step; update this file after every stage.
+- **Way of working:** one stage at a time; stop and wait for "next stage".
+
+## Stage plan
+1. **Phase 1 — Foundation:** workspace, SQLite, Sahi auth, scrip master, tick-stream client with reconnect, minimal live-tick screen. ✔
+2. **Stage 1 — Strategy engine:** JSON-config strategies, rule-by-rule status, score, invalidation, unit tests. ✔
+3. **Stage 2 — Backtest on historical data:** no look-ahead, charges and slippage included, re-runnable.
+4. **Stage 3 — Live forward test:** signal-only, no money, daily report vs backtest.
+5. **Stage 4 — Paper trading:** risk limits and a journal.
+6. **Stage 5 — Design only, no real-order code:** manual one-tap approval, feature flag OFF, kill switch, audit log; entry criteria only after good paper results and explicit user confirmation.
+
+## Gaps between the decisions and the code (no code changed yet)
+- **Tailwind:** decided, but the UI uses plain CSS with design tokens (`apps/web/src/terminal.css`); Tailwind is not installed.
+- **Drizzle ORM:** installed with a partial schema (`apps/server/src/db/schema.ts`), but all queries use better-sqlite3 directly and tables are created by inline SQL in `db/database.ts`.
+- **Lint:** `npm run lint` is `tsc --noEmit`; ESLint is not configured.
+- **`WEB_PORT`:** listed in `.env.example` but not read; the UI port is fixed at 5173 in `apps/web/vite.config.ts`.
+- **`.NET` leftovers:** removed 2026-12-15 (`Flow.*` projects and `Flow.sln` deleted).
+- **Legacy pieces superseded by the stage plan:** old fixed EMA backtest (`/api/backtest`, "Legacy backtest" panel) until Stage 2; old `/api/analytics/:id` endpoint (no longer used by the UI); manual paper ticket until Stage 4; alerts are stored but never evaluated.
+
+## UNVERIFIED (consolidated)
+- **Live, not yet confirmed (docs describe them):** market-depth levels (docs: 5 or 20 per side by feed type); option-chain IV/Greeks (docs: IV in %, null when untracked; Greeks only with IV — field names unconfirmed, every chain observed so far returned Greeks null); instruments per connection (docs: 1000).
+- **Not documented:** how far back candle history goes per timeframe; whether expired option/future contracts keep candle history; request rate limits (one docs summary mentioned candles 2/s & 250/min, quotes 1/s — not found on the reference page).
+- **Not yet observed live:** the fresh-signal path of the strategy engine during market hours; tick-stream reconnect behaviour under real disconnects.
+- **Exchange holidays:** not known to the app; weekdays 09:15–15:30 IST are treated as the session.
+
+## Stage 2 — Backtest on historical data (2026-12-15)
+
+Started on the user's request ("build a strategy, test it on old data, analyse years of data").
+
+### Built
+- `apps/server/src/backtest/`: `engine.ts` (candle-by-candle simulator reusing the Stage 1 engine), `charges.ts` (approximate Indian charges, presets FUTURES / OPTIONS / EQUITY_INTRADAY / NONE, all editable), `metrics.ts`, `history.ts` (Sahi paging + throttling + 429 back-off, SQLite cache), `service.ts` (validate settings → sync → run → persist).
+- Simulation rules (no look-ahead): evaluate at each candle close with only closed candles; fill at the next candle open; exit-rule exits at the next open; stop/target checked on later candles, gap through a level fills at the open, a candle touching both levels counts as STOP; intraday square-off at the configured time or the session's last candle; adverse slippage per fill (target fills without slippage); charges per order; sizing by risk (rounded to lot) or fixed quantity; today is never included.
+- Report: trade list (entry/exit, reason, qty, gross, charges, net, R, rules at entry), net P&L, win rate, profit factor, avg win/loss, expectancy, avg R, max drawdown (closed-trade equity), max losing streak, by day / time of day / weekday / month, equity curve, blocked-signal counts, warnings.
+- Re-runnable: `npm run backtest -- --strategy <id> --from YYYY-MM-DD` (CLI) and the Backtest panel in the Strategy tab (with previous runs). Runs saved in `strategy_backtests`. API: `POST /api/backtests`, `GET /api/backtests`, `GET /api/backtests/:id`, `GET /api/backtests/defaults`.
+- Research tool: `npm run research -- --family PRICE|VOLUME ...` — fixed hypothesis grid, ranked on a design period only, then ONE held-out test + a cross-instrument check.
+- Legacy fixed EMA backtest panel removed from the UI (old `/api/backtest` endpoint still exists, unused).
+- Fixes found on the way: candle cache was `INSERT OR IGNORE`, so a cached partial (chart) candle was never replaced by final values — now an upsert; backtest/evaluation ~3.5× faster (cached number formatters, integer IST day keys, sorted fast path) with identical results.
+- Tests: 79 passing (15 new backtest tests: next-open fills, stop-first, gaps, slippage, exit rules, square-off, session end, date range, max trades, short P&L, no look-ahead, risk sizing, charges, metrics).
+
+### Verified on real Sahi data (probed 2026-12-15)
+- **History depth:** daily candles from **2016-12-19**; intraday (1m–1h) from **2024-08-16/19**. Same for Sensex (#736320) and Nifty 50 (#10854).
+- **Rate limit:** HTTP 429 `RATE_LIMITED` after ~55 candle requests at ~1.5 req/s. Sync now paces ~1 req/s and retries 429 with back-off (5/15/30/60 s).
+- **Index volume:** Sahi returns **volume 0 for every index candle before July 2025** (Sensex and Nifty 50; ~99–100% non-zero from Jul 2025). VWAP and volume rules therefore return NO_DATA on index history before Jul 2025, and strategies using them cannot signal there.
+- **Scrip master:** index rows have no `symbol`/`underlying_symbol`; the index → futures/options link was derived from the index's option chain. Futures lot sizes change between expiries (Sensex 20 for Dec-2026, 25 from Jan-2027; Nifty 65; BankNifty 30).
+- Template 01 (VWAP+EMA trend) on Sensex 5m, 2024-09-02 → 2025-12-31: 115 trades, 23.5% win, PF 0.40, net −₹22,510 (charges ₹14,238).
+
+### UNVERIFIED (Stage 2)
+- Charge rates (STT, exchange, stamp, SEBI, GST, ₹20/order brokerage) are approximations — check against a Sahi contract note.
+- Option premium history: not used. Expired contracts are not in the scrip master; whether Sahi keeps their candles is unknown. Option strategies are simulated on the underlying (warned in every result).
+- Historical futures (continuous) not available for the same reason; index-level P&L × current futures lot is a proxy (historic lot sizes differed).
+
+### Strategy research result (2026-12-15) — no strategy recommended
+Method: fixed hypothesis grid → rank on a design period only (bar: ≥ 40 trades and profit factor ≥ 1.1) → ONE held-out test + Nifty 50 cross-check. Sizing 1 lot of the nearest index future (Sensex 20, Nifty 65); FUTURES charges; 0.01% slippage; index-level P&L as a futures proxy. 512 configs tried in total (selection bias grows with this number).
+- **PRICE family** (EMA stack, breakout + EMA filter, EMA cross; 5m/15m; long/short; SL 0.2/0.4%; 1.5/3R; full/morning window; optional EMA-cross exit) on Sensex, design 2024-09-02 → 2025-12-31: **0 of 256 passed**; only 6 were net-profitable. Best: 5m breakdown short, morning — 166 trades, PF 1.08, net +₹36,990, max DD −₹72,586.
+- **VOLUME family** (VWAP/volume rules; design 2025-07-01 → 2025-12-31 because index volume starts Jul 2025): **0 of 256 passed** — best had 18 trades (too few to judge).
+- Informational only (not a selection step): the PRICE near-miss on unseen data — Sensex 2026: 119 trades, PF 1.01, net +₹4,639, DD −₹83,415; Nifty design PF 1.17 / Nifty 2026 PF 1.05. **Gross P&L was positive in every run but charges (₹50–80k) consumed most or all of it.** Time-of-day results flip between periods (noise).
+- Conclusion: with Sahi index data and these rule types, no simple intraday strategy shows a robust edge after realistic costs. The near-miss is saved as `apps/server/strategies/research/breakdown-short-5m-morning.candidate.json`, clearly labelled NOT validated, for Stage 3 forward-testing only.
+- Re-check anytime on fresher data: `npm run research -- --family PRICE --underlying <id> --cross <id> --design <from>:<to> --test <from> [--sync]`.
+
+### Stage 2 add-on — user strategy: hammer + index-vs-premium divergence + premium volume (2026-12-15)
+User's spec (choices confirmed): volume build-up on the **option premium**; hammer → CE and shooting star → PE; **divergence** comparison; **5m**.
+- New rules: `CANDLE_PATTERN` (HAMMER / SHOOTING_STAR at a fresh N-candle extreme; wick ratio, close position, min range; on index or premium), `PREMIUM_DIVERGENCE` (index makes a fresh extreme against the option while its premium does not make a new low), `VOLUME_BUILDUP` (recent avg vs prior avg; index or premium). Schema: premium rules require segment OPTIONS.
+- Option leg: `strategy/options.ts` resolves the contract at each decision — nearest expiry (expiry day valid until 15:30) → ATM by spot → ITM/OTM offset — from the scrip master (no hardcoding). Same resolver live and in backtests. Levels (stop/target) are on the premium; evaluations report the contract.
+- Backtests of OPTIONS strategies now simulate the **premium** (always bought; OPTIONS charges); a signal without a premium candle at entry is skipped and counted. For an underlying proxy, use segment FUTURES.
+- **Correctness guard:** the local scrip master only knows contracts imported so far (one import, 2026-12-15) and Sahi drops expired ones, so "nearest expiry" is only trustworthy after the last known expiry. Premium backtests are clamped to that date (estimated from listed-expiry spacing when no expired contract is known) with a warning.
+- Archive: `npm run options:archive -- --underlying <id>` / `scriptsrchive-options.ps1` (Task Scheduler, after 15:30) — refreshes the scrip master, then stores candles of the nearest 2 expiries, ATM ±15 strikes, CE+PE. Expired contract rows stay in the local table, so premium history grows with every run. First run: Sensex 124 contracts / 72,152 candles, Nifty 124 / 169,146.
+- Templates `05-hammer-divergence-ce.json`, `06-shooting-star-divergence-pe.json` (20% premium stop, 2R, window 09:30–14:30, square-off 15:15).
+- Tests: 100 passing (21 new: patterns, divergence, build-up, resolver incl. expiry-day roll and ITM/OTM, coverage, premium levels, premium fills, missing-premium skip, schema).
+- **Results (real data):** full strategy — premium coverage today is only Sensex 2 sessions (0 setups) and Nifty 4 sessions (1 CE trade −₹315, 1 PE trade −₹275): mechanics verified, no statistical meaning. **Index-only component** (pattern at a fresh 10-candle extreme, 5m, SL 0.2%, 2R, futures proxy, 2024-09-02 → 2026-12-14): Sensex hammer 468 trades, win 27.8%, PF 0.45, gross −₹3.88L; Nifty hammer 472, 30.7%, PF 0.51, gross −₹3.09L; shooting stars PF 0.72 / 0.77. A fresh-low hammer on 5m index candles is a losing long signal even before costs; any edge must come from the premium filters, which can only be judged via the archive and the Stage 3 forward test.
+
+### Stage 2 add-on — user's chart: higher-low hammer / lower-high shooting star, R:R study (2026-12-15)
+User shared a Sensex 2m chart (tops, the 84,098 low, three higher-low hammers) and asked for high win rate with 1:3 … 1:12 targets, small losses and bigger profits. Choices: higher low above the swing low; mirror for PE; entry on a close beyond the hammer high/star low; 2m from Sahi 1m.
+- New: `2m` timeframe derived from real 1m candles (aligned to 09:15 IST, complete windows only; `candleAggregation.ts`). Rule `SWING_REJECTION` (higher-low hammer / lower-high star, swing lookback, min swing age, max distance, confirmation within N candles, fires once). `PREMIUM_DIVERGENCE` mode `HOLDS`. Stop type `STRUCTURE` (just beyond the level reported by the passing rule) and `management` (breakeven at +N R, trail M R after +N R; applied from the next candle). Exit reasons BREAKEVEN / TRAIL. CLI `npm run rr-study`. Templates 07/08 (premium versions) and 09 (index edge). Tests: 123 passing.
+- Rule check vs the user's chart (Sensex 2m, 2026-12-14): day low ₹84,098.32 at 12:15 (as on the chart); confirmed higher-low hammers at lows ₹84,274.74 (13:33), ₹84,201.48 (14:19), ₹84,242.53 (14:33), ₹84,256.95 (15:09) — the last three match the user's marks.
+- 2.3 years, index level, fixed 0.2% stop, 1:2, futures costs: Sensex hammer long PF 0.59 (gross −₹4.96L), star short PF 0.75 (gross −₹0.62L); Nifty hammer PF 0.60 (gross −₹4.57L), star short PF 0.79 (gross +₹0.26L).
+- R:R study (Sensex 2m, design 2024-09-02 → 2025-12-31, futures costs): 72 configs, **0 profitable**. Win rate falls as the target grows (1:1 ≈ 42–45% → 1:3 ≈ 30–35% → 1:12 ≈ 16–29%; 1:6 and 1:12 rarely reach target). STRUCTURE stops are worse (tight stop ⇒ fixed costs ≈ 0.5 R per trade); breakeven/trailing did not help.
+- **Gross (no costs, no slippage)**: long hammers ≈ break-even or negative. **Short lower-high shooting star, 0.2% stop, 1:3: Sensex design PF 1.25 (+₹2.10L, 518 trades), Sensex 2026 unseen PF 1.24 (+₹1.66L), Nifty design PF 1.22 (+₹1.93L), Nifty 2026 unseen PF 1.31 (+₹2.11L).** Consistent gross edge of ~₹360–540 per lot-trade; futures costs (~₹490 + slippage) erase it. Next: test it through PE buying (cheaper per trade, but delta < 1 and theta) — needs premium history (archive) and the Stage 3 forward test. Saved as template 09.
+
+## Stage 3 — Live forward test (2026-12-15)
+Started on the user's "next page" (read as "next stage"). Signal-only: no money, no orders.
+
+### Built
+- `apps/server/src/forward/`: `runner.ts` (background, 5 s tick; during 09:15–15:30 IST evaluates each enabled strategy once per CLOSED candle, 4 s after the close, retrying up to 60 s until Sahi returns the candle; logs MISSED_EVALUATION for gaps), `outcome.ts` (pure; outcome with the backtest conventions on strategy-timeframe candles built from real 1m candles; price and option premium 5/15/30 min after the signal; MFE/MAE), `repository.ts`, `report.ts` (pure summaries, live-vs-backtest matching, data-quality stats), `daily.ts`.
+- Live signal snapshot: signal-candle close, stop/target (on `levelsOn`), live LTP + tick time, rules, invalidation, and the option that would be bought — the strategy's own leg, or a **shadow** nearest-expiry ATM CE/PE (chosen by the shared resolver) for index strategies, with its LTP from a Sahi quote.
+- Overlap rule (as in the backtest): a signal that fires while an earlier counted signal is still open is logged as `overlap` and not counted as a trade; `maxTradesPerDay` uses counted signals. Duplicates (same strategy + candle) are rejected and logged.
+- Events: STARTED/STOPPED, EVALUATED (latency = evaluation time − candle close; tick age), STALE, MISSED_EVALUATION, DUPLICATE_SIGNAL, WS_CONNECTED/WS_DISCONNECTED (from the tick stream), ERROR.
+- Stream pinning: forward-tested instruments stay subscribed whatever the UI selects (`SahiMarketDataProvider.pin/unpin`).
+- Daily report: signals (counted/overlapping/duplicates), outcomes (target/stop/square-off, win rate, Σ R), average move in R and premium change at 5/15/30 min, same-day backtest (synced finalised candles, no costs) with matched / missed / extra signal times, evaluations, stale/missed evaluations, WS disconnects/connects, errors, latency avg/max, tick age avg/p95.
+- API `/api/forward` (status), `POST /api/forward/:strategyId {enabled}`, `/api/forward/signals`, `/api/forward/events`, `/api/forward/report?compare=true`, `POST /api/forward/outcomes/refresh`. CLI `npm run forward:report -- --strategy <id> [--date] [--compare]`, `npm run forward:replay -- --strategy <id> --from <date> [--to]` (REPLAY of past sessions through the same pipeline; not stored). UI: Forward test panel in the Strategy tab.
+- Tests: 135 passing (12 new: outcome rules, candle boundaries, report helpers).
+
+### Verified on real data
+- Replay, template 09 on Sensex 2026-12-08 → 2026-12-14 (5 sessions): 8 counted signals, **8/8 matched the same-day backtest with identical Σ R per day** (+3.00, +0.21, +1.22, −3.00, +0.83). Shadow ATM PE premiums logged; e.g. 12-10 12:03 the index moved +0.16 R in favour at +30 min while the PE was −₹15.35 (theta/IV) — the forward test must judge the option, not just the index.
+- Live API on the running server: enable/disable, validation, events, report with backtest comparison.
+- **Live run started 2026-12-15 ~10:50 IST**: strategy #8 = template 09 on Sensex (2m), forward test enabled. Stop it from the Forward test panel or `POST /api/forward/8 {"enabled":false}`.
+
+### UNVERIFIED / limits (Stage 3)
+- Exchange holidays are not known; on a holiday every evaluation is STALE (no ticks) and the report says so.
+- The shadow option LTP comes from a REST quote at signal time (not a tick); its 5/15/30-min values come from 1m candles.
+- Sahi candle finalisation delay is not documented; the runner waits up to 60 s after a candle close.
+- Forward evidence needs weeks: judge on ≥ 30–50 counted signals before drawing conclusions.
+
+## Auto trading — Step 1: risk engine (2026-12-15)
+User request: fully automated trading engine (BACKTEST > PAPER > APPROVAL > LIVE). Real orders only in LIVE after all gates (CLAUDE.md hard rule 2 updated). Plan approved ("start everything"); the user's Sahi key has full access — market-data code keeps minting `marketdata.read`-only tokens.
+
+### Sahi order API audit (docs.sahi.com, 2026-12-15)
+- Orders: `POST/PUT/DELETE /v1/orders`, `GET /v1/orders`, `/v1/orders/{id}`, `/trades`; types MKT, LMT, SL-LMT, SL-MKT (`trigger_price`); products C/I/M/F; segments NSE/NFO/BSE/BFO; statuses Open/OpenPartial/PartialFilled/Completed/Cancelled/Rejected; `filled_qty`, `avg_price`; MKT/SL-MKT always carry market protection (SEBI retail-algo).
+- Order updates: `WSS /v1/stream/orders` + bootstrap via `GET /v1/orders`, reconcile by `last_modified_at`.
+- Funds `GET /v1/funds`; order margin `POST /v1/margins/order` (`required_margin`, `available_margin`); positions `GET /v1/positions` (`net_qty`, `realised_pnl`; no order linkage, no unrealised P&L).
+- Scopes: orders.write, orders.read, positions.read, holdings.read, funds.read, profile.read, marketdata.read.
+- **Static IP mandatory for order writes** (SEBI retail-algo framework since 1 Apr 2026): 2 slots per account, 7-day slot lock, `403 IP_NOT_ALLOWED` otherwise. Not needed for reads/streams.
+- **Not documented:** client order id / idempotency (docs: a timed-out POST may have reached the exchange — check the order book before resending), bracket/OCO/GTT, per-endpoint rate limits, charges breakdown / brokerage schedule, intraday leverage, algo-id tagging.
+- Existing code: Market Flow (other session) provides breadth (advance/decline), NSE Nifty 500 sectors, OI build-up and a shared Sahi rate limiter. **Order blocks, liquidity sweeps and break of structure are not built yet** — they will be strategy rules (Step 2).
+
+### Built
+- `apps/server/src/trading/`: `types.ts` (modes, settings, ledger, sizing types), `settings.ts` (validated risk settings in SQLite + audit log; own tables `risk_settings`, `risk_state`, `risk_audit`), `sizing.ts`, `riskEngine.ts`, `execution.ts` (one ExecutionProvider interface for all modes, shaped around the Sahi facts above).
+- Defaults: capital ₹5,000, risk 2 %, min reward:risk 2 after charges, max daily loss 4 %, 3 trades/day, 1 open position, stop after 2 losses in a row, 15 % drawdown lock → PAPER until reset, slippage 0.05 %/side, leverage 1 (cash only), options off.
+- Sizing: qty = floor((risk − charges) / (|entry − stop| + slippage)) iterated until charges are consistent, rounded down to the scrip-master lot, capped by funds × leverage and the broker margin check; below one lot → skipped with the reason; reward:risk checked after charges.
+- Risk rules: daily loss (realised + open loss), trades/day, open positions, losing streak, no averaging/adding, drawdown lock (forces PAPER), never widen a stop; all rules reported as a checklist.
+- Charges: equity intraday preset now "₹20 or 0.03 % per order, whichever is lower" (`brokerageCapPct`) — **UNVERIFIED for Sahi; needs the user's contract note**.
+- CLI `npm run risk -- show | set k=v | size --entry --stop --target | reset-lock --mode PAPER`.
+- Tests: 173 passing (19 new: charges cap, sizing formula/lot/funds/margin/skip/reward-risk/shorts, daily loss incl. open loss, streak, trades/day, open positions, averaging, drawdown lock → PAPER, day roll, stop widening, settings validation/persistence, ledger reset).
+
+### Observed with the defaults
+- ₹500 stock, ₹5 stop, ₹15 target: risk allows 16 shares, cash allows 9 → qty 9, risk ₹54.22 incl. ₹4.74 charges, reward:risk 2.32 → accepted.
+- ₹2,850 stock, ₹15 stop, ₹35 target: cash allows 1 share → reward:risk after charges 1.39 → skipped. With ₹5,000 cash, high-priced stocks are mostly untradeable.
+
+### Open items
+- Sahi equity-intraday brokerage (user to confirm). Intraday leverage (`leverage` setting stays 1 until verified with `/v1/margins/order` in LIVE).
+- Static IP and order-scoped token are prerequisites for Step 6 only.
+- API routes / UI for settings come with the Auto Trade screen (Step 4); shared files are coordinated with the other session.
+
+## Auto trading — Step 2: entry rules + strict backtest (2026-12-15) — DESIGN FAILED, test set NOT used
+### Built
+- Rules (shared strategy engine, so every mode evaluates the same thing): `HTF_TREND` (closed 15m EMA 20/50 + close), `ORDER_BLOCK` (last opposite candle before an impulse ≥ k × ATR, fresh = untouched since, first return + close holding; reports the zone edge for the STRUCTURE stop), `SWEEP_OR_BOS` (closed candles), `BREADTH` (universe + same-sector stocks up/down vs previous close; NO_DATA for sectors with < 3 members), `SPREAD` (live only; reported "not checkable in a backtest" — no historical order book). Volume ≥ 1.5× (existing rule); window 09:30–14:45; square-off 15:10.
+- `trading/portfolioBacktest.ts`: one ledger across the universe; same risk engine + sizing as live; decisions at 5m closes on closed data (15m via binary search on closed 15m candles, breadth from closes up to that moment); fill next open; candle touching stop AND target = loss; real charges (equity-intraday preset, UNVERIFIED) + 0.05 %/side slippage; every signal with all rules passing is logged with rule results and the skip reason.
+- `trading/strategyV1.ts` (long + short configs, a-priori grid 2.5/3 R × OB 1.5/2 ATR × sweep/BOS within 6/12), `trading/gates.ts` (LIVE gates exactly as specified), `trading/universe.ts` (NSE Nifty 50 list `apps/server/reference/nifty50list.csv`, 2026-12-15; IDs/lot sizes from the scrip master; 49 mapped, 1 not in the Sahi master).
+- CLI `npm run autotrade:backtest -- sync | design | test | report`; the test refuses to re-use the unseen 30 %. Sync resumes and retries network errors (history.ts now retries `fetch failed` like 429).
+- Tests: 192 passing (19 new: rules, portfolio fills/limits/both-touched loss/15:10 square-off/skip logging, 15m build, configs, gates).
+
+### Result (Nifty 50, 578 sessions 2024-08-16 → 2026-12-14; design = oldest 70 %: 2024-08-23 → 2026-04-01, 399 sessions)
+- All 8 grid points: **2–3 trades in 399 sessions** (selected config: 3 trades, all wins, +₹223.87 — meaningless sample). LIVE gate needs ≥ 100 trades in the unseen 30 %: **not reachable** with this rule set and capital.
+- Not a bug: rule diagnostic on the design period (337,128 evaluations with volume ≥ 1.5×): all rules pass 947 times; order block passes 2.7 % (main filter), 15m trend 35.8 %, breadth 26.7 % (NO_DATA for the 13 stocks in sectors with < 3 members), sweep/BOS 67.7 %.
+- Of 664 signals in the selected config: **552 skipped because reward:risk after charges < 2** (the stop just beyond a 5m order block is tight, so 0.05 %/side slippage + charges turn a 2.5–3 R chart target into ~0.75–1.5 R net), 60 skipped because ₹5,000 cannot buy one share, 44 lost to a stronger simultaneous signal, 4 blocked by an open position. 3 traded.
+- **The unseen 30 % (2026-04-02 → 2026-12-14) was NOT used** — it stays available for one final test of whatever version the user chooses.
+
+### Waiting for the user's decision (no loosening or re-tuning done)
+Options: keep the rules (strategy fails → no LIVE); ground costs in facts (Sahi brokerage, measured live spreads instead of the 0.05 % assumption); define the target on the net risk so ≥ 1:2 after costs holds by construction (a design change, re-run design once); more capital (60 skips); larger universe (Nifty 100/200) for more signals.
+
+## History
+Detailed log of earlier work, kept for reference. The "Phase 2–8" entries below come from the original phase plan, which has been replaced by the stage plan above.
+
+
+### Completed — Phase 1
+- npm-workspace scaffold: apps/server, apps/web, packages/shared
+- SQLite database and initial Drizzle migration SQL
+- One-second batched tick persistence
+- Provider-independent InstrumentProvider and MarketDataProvider interfaces
+- Sahi token minting with marketdata.read scope, 06:00 IST expiry handling, 403 approval message, 429 handling, optional TOTP
+- Daily Sahi scrip-master download and SQLite import (`https://assets.sahi.com/external/instruments.csv`)
+- Sahi protobuf tick-stream client with reconnect and subscription re-send
+- Five-connection-per-token limit surfaced to the UI; close-code handling for 4401, 4429, and 4408
+- Native WebSocket gateway for browser status/tick updates
+- React search-and-select screen showing real LTP ticks in paise converted to INR
+- Stale-data warning and signals-disabled state when a tick is older than 15 seconds
+- Vitest tests; workspace build and lint/type checks passing
+
+### Pending
+- End-to-end credentials test with a real approved marketdata-only Sahi key
+- Real tick decode test from a live binary WebSocket frame
+- Confirm whether the environment's public egress causes any Sahi host restrictions
+- Tailwind integration (functional CSS is present but Tailwind package is not configured)
+- TradingView Lightweight Charts integration (not required for the Phase 1 live-tick screen)
+
+### Bugs
+- npm audit reports 4 moderate dependency vulnerabilities; no `--force` upgrade was applied.
+- The live Sahi host/WS URL is based on the project brief and official docs relative paths; a live handshake is still required.
+
+### UNVERIFIED
+- Exact production API host: docs show relative `/v1` paths and the project brief provides `https://direct.sahi.com`; live connectivity has not been tested.
+- Exact production auth host: the project brief provides `https://apis.sahi.com/api/v1/apikeys/token`; live mint has not been tested.
+- Live protobuf field values: schema is from the official docs, but no real frame was decoded in this environment.
+- Sahi key approval and TOTP setup depend on the user's account.
+
+### Decisions
+- Node.js + TypeScript stack overrides the original .NET brief.
+- Dhan remains unimplemented and untouched.
+- No order, modify, cancel, portfolio, funds, or static-IP order code was created.
+- Broker depth is not implemented in Phase 1 and is not treated as full exchange book.
+- SQLite tick writes are batched once per second.
+- A 15-second received-tick freshness threshold disables live signal interpretation in the UI.
+
+### Next
+- Copy `.env.example` values into `.env`.
+- Set only a MARKET-DATA-ONLY approved key and secret.
+- Run `npm run dev`.
+- Open `http://127.0.0.1:5173`, search the scrip master, select an instrument, and verify a real tick.
+- Report server auth/WS close messages if live testing fails.
+- Stop here; do not start Phase 2 until the user says `next phase`.
+
+### Completed — Phase 2
+- Official Sahi REST contract implemented for full quotes and depth snapshots
+- Historical candle endpoint implemented for 1m, 3m, 5m, 15m, 30m, 1h, and 1d
+- Option-chain expiry and option-chain endpoints implemented
+- Provider-independent OptionChainProvider, HistoricalDataProvider, and MarketDepthProvider interfaces
+- Sahi REST provider uses the minted marketdata.read token and no order APIs
+- CE/PE discovery route derives contracts from the imported scrip master
+- Tick-stream provider supports LTP, QUOTE, and DEPTH modes
+- SQLite candles and option snapshot persistence added
+- React controls for stream mode, 1D candles, quote/depth, and nearest option expiry chain
+- Market depth UI explicitly labelled as broker/provider snapshot, not full exchange book
+- Phase 2 build, lint/type-check, and tests passing
+
+### Phase 2 Pending Live Verification
+- Quote and depth REST calls require a real approved marketdata-only key
+- Historical candle response and pagination need live validation
+- Option-chain expiries and payload need live validation
+- Live quote/depth protobuf frame fields need live decoding verification
+- CE/PE discovery should be verified against the actual daily scrip master
+
+### Phase 2 UNVERIFIED
+- Live quote endpoint response headers, edge behavior, and host routing remain subject to end-to-end testing
+- Live candle has_more pagination behavior remains subject to a real response
+- Live option analytics availability and null IV/Greeks behavior remain subject to a real chain response
+- Depth side depth level count remains provider/feed dependent and may be 5 or 20
+
+### Phase 2 Decisions
+- All instrument IDs, expiries, option legs, strikes, and lot metadata remain sourced from Sahi scrip master/API data
+- No strike step or expiry logic is hardcoded
+- Historical OHLC values are stored in paise and candle volume remains exchange quantity units
+- Option-chain IV and Greeks are displayed only as data supplied by Sahi; no estimates are fabricated
+- Stale market data remains warning-only and signals remain disabled
+
+### Phase 2 Next
+- Test the UI with a real Sahi key
+- Verify quotes, depth, 1D candles, and option-chain loading
+- Report exact live API/WS errors for any contract mismatch
+- Stop here; do not start Phase 3 until the user says `next phase`.
+
+### Completed — Phase 3
+- Dashboard layout with persistent-left watchlist rail and main workspace
+- SQLite watchlists and watchlist instruments with create/add/remove APIs
+- TradingView Lightweight Charts candlestick chart for real Sahi OHLC data
+- Timeframes: 1m, 3m, 5m, 15m, 30m, 1h, and 1d
+- Timeframe-specific live-range requests; no fabricated candle data
+- Stream mode controls for LTP, QUOTE, and DEPTH
+- Option-chain expiry discovery and expiry dropdown
+- CE/PE option-chain table using instrument IDs and provider-returned prices
+- Browser WebSocket tick updates remain connected to stale-data warnings
+- Phase 3 build, lint/type-check, and tests passing
+
+### Phase 3 Pending Live Verification
+- Watchlist persistence and instrument selection require a running server with imported scrip master
+- Candle chart depends on real Sahi historical responses for each timeframe
+- Option-chain expiry dropdown and table depend on real Sahi option-chain responses
+- Quote/depth and live tick display still require a real approved marketdata-only key
+
+### Phase 3 Decisions
+- Lightweight Charts is used only for real OHLC returned by Sahi
+- Watchlists contain only scrip-master instrument IDs; no instruments are hardcoded
+- The option-chain UI does not assume CE/PE column logic beyond the fields returned by Sahi
+- Stale live ticks continue to disable signal interpretation; no fake chart fallback is generated
+- Native WebSocket remains the browser real-time transport; no SignalR dependency is required by Node.js stack
+
+### Phase 3 Next
+- Test watchlist creation and instrument selection in the browser
+- Load each supported timeframe and verify real candle output
+- Load option expiries and verify the option-chain table
+- Stop here; do not start Phase 4 until the user says `next phase`.
+
+### Completed — Phase 4
+- Bid/ask displayed quantity and imbalance snapshot
+- Top bid and top ask quantities
+- Volume and last trade quantity
+- Estimated CVD labelled ESTIMATED from consecutive quote price direction
+- Footprint explicitly unavailable where no trade-by-price feed exists
+- Liquidity heatmap/market-depth UI labelled as provider snapshot
+- Stale order-flow snapshots do not feed signals
+
+### Completed — Phase 5
+- VWAP calculation from returned OHLC candles and volume
+- EMA 9/20/50 calculation
+- Bullish/bearish/neutral signal with score, reasons, and invalidation
+- Signal persistence in SQLite
+- Alert storage API
+- Stale or insufficient data always returns neutral/no-trade state
+
+### Completed — Phase 6
+- Local paper account and simulated cash
+- Paper BUY/SELL positions and orders
+- No real broker order endpoint or real order payload
+- Journal entries in SQLite
+- Paper performance summary; real-order count explicitly zero
+
+### Completed — Phase 7
+- Local backtest engine using returned historical candles only
+- EMA fast/slow crossover example
+- No look-ahead; no fabricated fills or OHLC data
+- Backtest run persistence
+- UI displays gross result and drawdown with warning
+
+### Completed — Phase 8
+- Windows PowerShell start and validation scripts
+- Vitest unit coverage for auth errors, stale ticks, analytics, and backtest behavior
+- Workspace build and lint/type-check passing
+- 5 tests passing
+- README and development status updated
+
+### All-Phases Unverified
+- Live Sahi authentication, tick protobuf, quote/depth, candle, and option-chain responses
+- Real market freshness and reconnect behavior
+- Actual EMA/PCR data because PCR requires option-chain integration with live underlying data
+- Footprint and true CVD are unavailable without exchange trade-by-price data
+- Paid dependencies and Dhan provider remain intentionally unimplemented
+
+### All-Phases Decisions
+- Estimates are never presented as exchange facts
+- Real orders stay impossible: no trade-write implementation exists
+- Broker depth is not a full exchange book
+- Backtests use only persisted/returned provider candles
+- Dhan remains unimplemented until official Dhan docs are inspected and paid-data requirements are verified
+
+### Completed — Hardening & UI redesign (2026-12-15)
+
+### Bugs fixed
+- Backtest reported a fabricated trade count (`equity.length / 20`), ignored realised P&L in equity/drawdown, and filled on the signal bar's close. Now: real trade list, signal on close → fill at next open, correct mark-to-market and drawdown.
+- Estimated CVD re-added `lastTradeQty` on every repeated quote. Now signs the volume delta between quotes by the tick rule.
+- Stale rule never fired for ticks without `last_trade_time` (indices). Now falls back to receive time; single rule in `@flow/shared` (`isTickStale`).
+- Protobuf schema was re-parsed on every incoming frame; now parsed once.
+- Tick-stream reconnect: backoff never reset after a successful connect; after a 4429 connection-limit close it never reconnected. Both fixed.
+- API could receive requests before `provider`/`restProvider` were assigned (assigned after `listen`). Everything is composed before listening.
+- Sahi token held only in memory: every `tsx watch` restart minted a new token (daily mint limit). Token now cached in SQLite until expiry; REST 401 invalidates it.
+- Paper orders accepted any client-supplied price. Fills now use the server's latest fresh live LTP; refused when stale; lot size validated from the scrip master.
+- Scrip master re-downloaded on every server restart; now skipped if already imported since 06:00 IST (`POST /api/instruments/refresh` forces).
+- `scripts/validate.ps1` didn't stop on failures (PS 5.1 ignores native exit codes); `start.ps1` hardcoded the Node path.
+- UI: duplicate search results list, IST label on a local-time clock, nav tabs that did nothing, no WebSocket reconnect, socket re-created on every selection.
+
+### Setup
+- Dependencies pinned (`^x.y.z`) instead of `latest`; lockfile synced (`npm ci` works).
+- New `scripts/setup.ps1`; shared `_common.ps1` (Node discovery, version check, exit-code checks).
+- `.gitignore` covers dist, SQLite DB/WAL/SHM, tsbuildinfo.
+- `FLOW_DB_PATH` resolves relative to `apps/server`, not the shell cwd. Tests use in-memory SQLite.
+- Removed dead files: unused `styles.css`, legacy `.eslintrc.cjs`.
+- Server split: `index.ts` (composition) + `api/routes/{market,watchlists,trading}.ts`, central error handler (upstream Sahi errors → 502/401 with message).
+
+### UI redesign
+- Componentised React app (TopBar, SearchBox, WatchlistRail, InstrumentHeader, PriceChart, MarketDepth, OptionChainView, StrategyView, PaperView) on a CSS design-token system.
+- Working views (Terminal / Options / Strategy / Paper), Ctrl K search with keyboard navigation and ranked results, Alt 1–4 view switching, deep links.
+- Watchlists show live LTP / change; one stream subscription covers selection + active watchlist + open positions, re-sent after server restarts.
+- Chart: persistent instance, volume pane, IST axis, Indian price format, live update of the current candle only (no synthesised candles).
+- Option chain: OI, ΔOI, IV, LTP, ATM/ITM, PCR from returned OI.
+- Health indicators (server / feed / auth / session), credential and scrip-master banners, toasts.
+
+### Verified
+- `scripts/validate.ps1`: build, type-check, 18 tests passing.
+- Against the running dev server with the real key: health, search, validation errors, watchlists, paper account, REST quote, 1Y daily candles, option chain (Sensex, 249 strikes) and stream connect all render correctly.
+
+### Still open
+- (Resolved 2026-12-15) The unused `Flow.*` .NET template stubs and `Flow.sln` were deleted.
+- Tailwind is not used (plain CSS with tokens); ESLint is not configured (lint = `tsc --noEmit`).
+- Alerts are stored but never evaluated.
+- Signal and backtest use candles stored when the chart loads; no background candle sync yet.
+
+### Completed — Pipeline Stage 1: Strategy engine (2026-12-15)
+
+### Built
+- Strategy = validated JSON config (`@flow/shared` `StrategyConfig`, zod schema `apps/server/src/strategy/schema.ts`; compile-time check keeps both in sync).
+  Fields: instrument (signal `underlyingId` + trade segment EQUITY/FUTURES/OPTIONS, CE/PE, ATM/ITM/OTM — strikes resolved later, never hardcoded), timeframe, direction, entry rules (logic ALL or weighted SCORE ≥ minScore, per-rule `required`), exit rules, stop loss (% / points), target (% / points / R-multiple), max trades per day, IST time window + square-off, risk per trade (amount or % of capital).
+  Option buying only: BULLISH ⇒ CE, BEARISH ⇒ PE (validated).
+- Rules (`strategy/rules.ts`), each returns PASS / FAIL / NO_DATA + reason + value/threshold + invalidation: PRICE_VS_VWAP, EMA_RELATION (stack / above / below / cross, configurable periods, default 9/20/50), BREAKOUT (up/down), VOLUME_EXPANSION, OI_CHANGE (own or another instrument's OI), BID_ASK_IMBALANCE (live only).
+- Indicators (`strategy/indicators.ts`): SMA, SMA-seeded EMA, session VWAP (IST-day reset), rolling VWAP (daily), lookback high/low/average excluding the current candle, imbalance.
+- Engine (`strategy/engine.ts`) — one code path for LIVE and HISTORICAL (Stage 2 reuses it):
+  - only candles CLOSED at the decision time are visible (Sahi timestamps are open times; intraday close = open + interval, daily close = 15:30 IST) → no look-ahead by construction;
+  - output: BULLISH/BEARISH/NEUTRAL, weighted confirmation score, rule-by-rule status (entry + exit), timestamps, freshness (FRESH/STALE/INCOMPLETE with reasons), window state, `blockedBy`, stop/target levels, invalidation text;
+  - never signals when: data stale (LIVE: market closed, no/stale tick, last closed candle older than 1 interval + 2 min), warm-up incomplete, ANY entry rule is NO_DATA, outside the entry window, or max trades/day reached.
+- Persistence: `strategies` table (configs) and `strategy_evaluations` (append-only log of every saved-strategy evaluation).
+- API: `GET/POST /api/strategies`, `GET/PUT/DELETE /api/strategies/:id`, `POST /api/strategies/validate`, `GET /api/strategies/templates`, `POST /api/strategies/:id/evaluate` (live, logged), `POST /api/strategies/evaluate` (dry run), `GET /api/strategies/:id/evaluations`. Invalid configs → 422 with `details[]`.
+- Templates (`apps/server/strategies/templates/*.json`, no instrument IDs): VWAP+EMA trend → CE, breakdown → PE, futures OI build-up (live), daily equity trend.
+- CLI: `npm run strategy -- templates`, `npm run strategy -- validate <file.json> [--underlying <id>]` (no DB, no Sahi calls).
+- UI (Strategy tab): saved list, new-from-template for the selected instrument, JSON editor with validation errors, live evaluation with rule table, freshness/window badges, blocked reasons, levels and invalidation. Old fixed "Signal" panel removed (old `/api/analytics/:id` endpoint kept). Old fixed EMA backtest kept as "Legacy backtest" until Stage 2.
+
+### Verified
+- `scripts/validate.ps1`: build, type-check, 64 tests (46 new: every indicator, every rule PASS/FAIL/NO_DATA, engine look-ahead/freshness/warm-up/window/limits/scoring/levels/exits, schema + all templates).
+- Live, real Sahi data (Sensex #736320, 2026-12-15 ~01:40 IST, market closed): 5m template evaluated 300 real candles, daily template 58; rule values consistent with the chart; both correctly NEUTRAL/STALE (market closed, no live tick). Test strategies deleted afterwards.
+
+### Verified against docs.sahi.com (market-data reference)
+- Candles: sizes 1m/3m/5m/15m/30m/1h/1d; `from`/`to` epoch ms; max 2500 candles per response, newest first page, `has_more` → page backwards; row `[ts, o, h, l, c, v(, oi)]`; timestamp = candle OPEN time, IST-aligned; OI only with `oi=true`, 0 for non-derivatives; zero-volume windows repeat the previous close.
+- Quotes: `average_price` = day VWAP; `total_buy_qty`/`total_sell_qty` cover the full book; depth 5 or 20 levels per side.
+- Option chain: IV in percent, null when not tracked; Greeks only when IV is present.
+- Tick stream: modes LTP/QUOTE/DEPTH; max 1000 instruments per connection; 5 connections per token.
+
+### UNVERIFIED (Stage 1)
+- How far back Sahi candle history goes per timeframe (not documented) — Stage 2 must probe it.
+- Whether expired option/future contracts keep candle history (not documented).
+- Request rate limits: one docs summary mentioned candles 2/s & 250/min and quotes 1/s; the reference page itself did not state numbers. Treat as unverified; Stage 2 must throttle conservatively.
+- Live behaviour during market hours (fresh-signal path) is unit-tested but not yet observed live — needs a market-hours check with the instrument subscribed in QUOTE/DEPTH mode.
+- Exchange holidays are not known; LIVE freshness treats weekdays 09:15–15:30 IST as the session.
+
+### Decisions
+- Candle VWAP is an approximation (typical price × volume), labelled as such. Exchange VWAP (`average_price`) is only available live/day-level.
+- BID_ASK_IMBALANCE is live-only (no historical order book from Sahi); a strategy using it can never signal in a backtest — it reports NO_DATA rather than guessing.
+- `maxTradesPerDay` is enforced via an engine input (`tradesToday`); trade counting starts in Stages 3/4.
+- Daily-timeframe strategies in HISTORICAL mode decide at the 15:30 close, so the intraday entry window is not applied there.
+
+### Next
+- Stage 2 (backtest on Sahi history) — waiting for "next stage".
+
+## Analytics track (user request 2026-12-15): Market Flow, heatmaps, order blocks, liquidity, scanner
+
+Order agreed: Market Flow → market heatmap → order blocks → liquidity → order-book heatmap → scanner; stop for the user's OK after each.
+The reference file `docs/market-flow-reference.html` was **not found** in the project; the screen uses the existing dark theme tokens and will be re-coloured when the file is added.
+
+### Audit of Sahi data (docs + live probes, 2026-12-15 11:08 IST, market open)
+| Data | Status |
+| --- | --- |
+| Live ticks | LTP / QUOTE / DEPTH; mixed modes per instrument on one connection (docs); max 1000 instruments per connection, 5 connections per token |
+| Candles | 1m–1d, ≤2500 per request; intraday from ~Aug 2024, daily from Dec 2016 (probed earlier) |
+| Volume | candles, quotes, QUOTE/DEPTH ticks (not LTP) |
+| OI | **derivatives only** — cash stocks return `null` (verified live: SBIN, RELIANCE); futures give OI + previous-day OI |
+| Depth | **5 levels per side** observed live (SBIN, RELIANCE cash, RELIANCE future); docs: 5 or 20 by feed type |
+| Sector / market cap / index members | **not available from Sahi** |
+| F&O universe | 218 stocks (distinct FUTSTK underlyings with an unexpired contract), all matched to an NSE cash row |
+| Rate limits | not documented. Observed: candles 429 at ~1.5 req/s; quotes 429 on a second request ~0.5 s after the first; 100 IDs per quote request; 100 token mints/day |
+| WS close 4408 | docs: "ping timeout — no pong within 15 s". Seen before and after this work (10:57, 11:29, 11:38, 11:39), reconnects automatically within ~30 s; coincided with heavy local CPU (builds, headless Chrome). Feed load measured at ~590 frames/s, ~15 ms handling per second, p99 event-loop delay ~40 ms. Diagnostics: `GET /api/stream/metrics`. |
+
+### Foundation changes
+- **One Sahi request pacer** (`infrastructure/SahiRateLimiter.ts`): minimum gap per endpoint family (quotes 1.1 s, candles 0.8 s, option chain 1.1 s, other 1 s); UI requests go ahead of background work (`inBackground(...)`); a 429 holds the family for `Retry-After` and is retried once when ≤ 5 s (same rule as Sahi's SDK). The old per-module pacing in `backtest/history.ts` still applies on top.
+- Sahi 429 now returns **HTTP 429** with a readable message (was 502).
+- **Per-instrument stream modes** (`SahiMarketDataProvider`): pinned instruments keep their own mode (Market Flow pins 436 instruments in QUOTE; the forward runner pins in QUOTE); UI instruments use the UI mode; an instrument wanted by both gets the richer mode. Changes are sent as unsubscribe / subscribe / mode-change diffs (`planSubscriptionChange`, unit-tested).
+- Ticks of Market-Flow-only instruments are **not** stored tick-by-tick or forwarded to browsers (they become minute snapshots); they are when the UI also asks for the instrument.
+- **Settings** (`settings/settings.ts`, table `app_settings`, `GET/PUT/DELETE /api/settings`): every threshold is a default the user can change. Market Flow: `topN` 20, `priceNeutralPct` 0, `oiNeutralPct` 0, `unchangedPct` 0. (Settings screen in the UI: still to do — editable through the API for now.)
+
+### Market Flow — built
+- Universe: NSE cash stocks with an unexpired stock future, from the scrip master (no list in code); near-month future per stock for OI. Recomputed each IST day.
+- Sectors: NSE Nifty 500 list (column "Industry") from niftyindices.com, refreshed weekly. Node's fetch is blocked by the site's bot protection, so the loader falls back to `curl`, then to a bundled copy (`apps/server/reference/nifty500-industries.csv`, 2026-12-15). 217/218 covered; UJJIVANSFB shows "Sector not available".
+- Data: live QUOTE stream for 218 cash + 218 futures (one connection); REST quotes seed previous close / previous OI on start (background priority). Minute snapshots → `market_flow_snapshots` (one transaction per minute, state at the end of each minute, `source=LIVE`).
+- Backfill: today's missing minutes from Sahi 1-minute candles (cash close + future close/OI with `oi=true`), paced in the background; live rows are never overwritten (`source=BACKFILL`). 218 stocks took ~5 min.
+- Pure, tested functions (`marketflow/analytics.ts`, `@flow/shared` marketflow): % change in bp, OI build-up classification (with neutral bands), A/D counts and ratio, ranking, frame building (a stock with no trade in a minute keeps its last real state; nothing is interpolated), candle → row conversion, Nifty 500 CSV parsing.
+- API: `GET /api/marketflow/status | days | day?date= | live`, `POST /api/marketflow/backfill`, `GET /api/stream/metrics`. Gateway pushes a live frame every 5 s (`type: 'marketflow'`).
+- UI (`MarketFlowView.tsx`, canvas): rank lines for every stock through 09:15–15:30 (green advancing / red declining), white advance/decline split line, ranked strip, curves to top-20 gainer and loser tiles (symbol, % change, mini chart, OI label), A/D counts + ratio, sector filter, symbol search (highlights line + tile), play/pause, time slider, speed (1–30 min/s), Live button, day picker (replay of stored days). Click a tile → Chart. Stale warning when no trade for > 60 s in market hours; "market closed" note; backfill progress. Laptop (one-line tiles below 940 px height), phone (chart above tiles, no strip/curves) and desktop layouts checked in headless Chrome.
+- Navigation: tabs are now Market Flow, Chart (was Terminal), Options, Strategy, Paper; Heatmap / Scanner / Backtest tabs are added as those features land. Old `view=Terminal` deep links / stored view map to Chart.
+
+### Verified (real Sahi data, 2026-12-15 ~11:20–11:47 IST)
+- 218 stocks streaming, ~3,900 live rows + ~28,400 backfilled rows (09:15 →), A/D 102/114 → 111/107, OI labels from futures (e.g. PATANJALI short build-up, TVSMOTOR short covering), IT filter → 13 stocks with its own A/D, search, slider/replay, play, Live, tile → chart. Forward test (strategy #8) stayed FRESH throughout.
+- 154/154 tests (19 new: pacer ordering/penalty/priority, per-instrument modes, Market Flow analytics).
+
+### Not done / limits (Market Flow)
+- Settings have no UI yet (API only).
+- `docs/market-flow-reference.html` missing — colours/look not matched to it.
+- A minute is stored only while the server runs; a gap is refilled from candles on the next start (only for stocks missing > 1 minute that day). Past days can be replayed only if they were captured or backfilled on that day (backfill covers today only).
+- Exchange holidays are not known; snapshots need a same-day trade, so holidays store nothing.
+
+## Browser tests — Playwright (2026-12-15, user request)
+- New workspace `apps/e2e` (`@playwright/test` 1.66, free). Uses the Chrome already installed (`channel: 'chrome'`), so no browser download; on a machine without Chrome: `npx playwright install chromium` and `E2E_BROWSER=chromium`.
+- Run: `scripts\e2e.ps1` (or `npm run e2e`), `-Ui` (Playwright UI), `-Headed`, `-Report`, `-Grep <text>`. Reuses a running `npm run dev`, otherwise starts it. One worker (keeps CPU and Sahi load low). Waits for `/api/health` before starting.
+- Real data only: no mocked market data. Tests skip with a reason when there is nothing to test (e.g. no Market Flow day stored yet). The one test that blocks requests simulates a server outage — it never shows invented data. Tests never place paper or real orders.
+- Coverage (30 tests, 3 viewports — desktop 1600×1000, laptop 1280×800, phone Pixel 7): health says REAL data and real orders off; every tab opens without page/console errors, failed requests or 5xx; deep links; search → chart with real candles; Market Flow tiles/A-D/OI labels, canvas actually drawn, sector filter, symbol search, slider/play/Live, tile → chart, failed load recovers; no sideways scrolling on any tab at any size; all 40 tiles fit on desktop/laptop.
+- Result: 29 passed, 1 skipped (tile-fit check is desktop/laptop only).
+- Bugs the tests found and fixed: (1) on 1600×1000 desktops the loser tiles were cut off → compact tiles now up to 1150 px tall windows; (2) `?view=` deep links were applied only after the live WebSocket connected → now read on first load; (3) a failed Market Flow load showed "No data for today" and waited a minute → now shows "Could not load… retrying" and retries every 5 s.
+- Known: runs are noisy while another session is editing server files (tsx watch restarts the API; seen as 502 / connection errors). Run e2e when no one is editing.
+
+## Analytics track — Market heatmap (2026-12-15)
+### Built
+- Treemap of the 218-stock F&O universe grouped by sector (Nifty 500 industries). **Size = traded value today** (volume × day VWAP, Sahi `average_price`); market cap is not available from Sahi and the screen says so. Stocks with no traded value are not drawn (count shown).
+- Colour toggle: **% change** (±3% saturates), **volume vs average** (today's volume so far ÷ average daily volume of the last 20 completed sessions; 1× = an average full day, warms to full at 3×), **OI change** (near-month future OI vs previous day, ±10% saturates). Scales and the 20 days are settings (`heatmap.pctScale`, `heatmap.oiScale`, `heatmap.volumeAvgDays`). Sector filter; hover tooltip with all values; click → Chart.
+- Colours come from the theme tokens via `color-mix` (works with the light "RJ Terminal" theme and the old dark one); strong tiles switch to white text.
+- Data: no extra Sahi calls for live values — reads Market Flow's stream state (`MarketFlowService.liveStocks()`; live state now also keeps the day VWAP). Average daily volume per stock is computed once per IST day from Sahi daily candles in the background and stored (`volume_averages`, also for the scanner later). UI polls `GET /api/heatmap` every 5 s.
+- Pure, tested functions: squarified treemap (`@flow/shared` `squarify`: proportional areas, inside the box, no overlaps, near-square), traded value, volume ratio, average daily volume (excludes today and zero-volume days; null below half the requested days).
+- Background Sahi jobs (Market Flow backfill and quote seeding, volume averages) now use `retryRateLimited`: on a 429 or a dropped connection they wait 5 s → 60 s and continue instead of stopping. Needed because other processes on the same key (CLI backtests from the auto-trading session) share Sahi's limit — first run stopped at 7/218 with "rate limit exceeded", the second at 206/218 with "fetch failed"; with the retry the job completes.
+- Stale / market-closed notices as in Market Flow; "waiting for first quotes" right after a server start (instead of an empty map).
+
+### Verified (real Sahi data, session of 2026-12-15)
+- 218/218 stocks with traded value and futures OI change; 218/218 20-day volume averages computed. Largest sectors by traded value: Financial Services ₹18,575 Cr, Auto ₹6,261 Cr, Information Technology ₹5,148 Cr, Consumer Services ₹5,010 Cr.
+- Tests: 201/201 unit (+9: treemap, heatmap maths, background retry); browser 36 passed / 1 skipped (+4 heatmap tests: tiles = stocks with traded value, inside the box, largest tile among the top traded values, colour toggle + legend, sector filter, click → chart; heatmap added to the no-sideways-scroll check on desktop/laptop/phone).
+
+### Limits
+- "Volume vs avg" during the session compares a partial day with full days (a value below 1× is normal before the close); a time-of-day-adjusted average would need intraday history for every stock and is not done.
+- Sector headers take a 16 px strip, so tile areas are proportional within a sector and only approximately across sectors.
+
+## Analytics track — Order blocks (2026-12-15)
+### Built (to the user's spec; every number is a setting under `orderBlocks`)
+- `apps/server/src/analysis/structure.ts` — pure, tested, CLOSED candles only:
+  - swing high/low = 3-candle pivot each side (strictly higher/lower; ties are not swings), confirmed only when the 3rd right candle closes;
+  - break of structure = a candle CLOSE beyond the last confirmed, unbroken swing (each swing breaks once);
+  - bullish OB = last down candle before the BOS move (bearish: last up candle), searched ≤ 20 candles back; move (BOS close − OB low, or OB high − BOS close) ≥ 1.5 × Wilder ATR(14) at the BOS candle;
+  - zone = OB candle high..low; `confirmedAt` = BOS candle close; states Fresh → Tested (trades into the zone) → Broken (close beyond the far side), each with its time.
+  - Candle close = open + interval, capped at 15:30 IST (Sahi's 15:15 1h candle closes at 15:30).
+- No look-ahead / no repaint: unit test runs the detector on prefixes of a 400-candle series — every zone found on a prefix is identical on the full series, and no zone confirmed inside the prefix appears late. Zones are stored on first detection (`order_blocks`, keyed by instrument/timeframe/side/OB time/settings) and never rewritten; only tested/broken times are filled in once.
+- Timeframes 5m, 15m, 1h. A chart shows its own timeframe plus every higher one (5m chart → 5m+15m+1h; 1m–3m charts → all three; 1d → none, with a note). History: 5 / 15 / 60 days. `GET /api/analysis/orderblocks?instrument_id=&size=` (candles cached 60 s per instrument/timeframe).
+- Chart: zones drawn behind the candles (Lightweight Charts series primitive), green bullish / red bearish, solid = Fresh, dashed = Tested, grey = Broken (ends at the break), thicker outline for higher timeframes, label "OB 15m ▼ Fresh"; BOS arrows on the chart's own timeframe. Toggles: Order blocks / Broken zones / BOS (remembered per browser; FVG, liquidity, sweeps will join). Side panel "Order blocks": active zones nearest to price, with timeframe, zone, state and confirmation time. No buy/sell wording.
+- The auto-trading session's `ORDER_BLOCK` / `SWEEP_OR_BOS` strategy rules (rules.ts) use their own, different definitions and were not changed; switching them to `analysis/structure.ts` is that session's decision (it changes its backtests).
+
+### Verified (real Sahi data, RELIANCE, 2026-12-15 evening)
+- 5m chart: zones on 5m/15m/1h with all three states; e.g. 1h bearish 1,314.70–1,321.80 confirmed 10 Dec 14:15 (move 4.5× ATR), 15m bearish 1,279.40–1,283.00 Tested. 15m chart: 22 zones, 18 BOS.
+- Tests: 210/210 unit (+9 structure: ATR, pivots, ties, close-vs-wick BOS, one break per swing, OB selection, states, ATR filter, session-close times, no repaint); browser +3 (API sizes / confirmed-only / OB before BOS; zones not rewritten between requests; chart toggles persist and panel lists zones).
+
+### Test-environment findings (fixed)
+- Flaky browser runs came from two machine-level causes, not the app:
+  1. Every `npm run build/test/lint/dev` (from any session) rewrote `packages/shared/dist`, which restarts the tsx-watched API server mid-test. `packages/shared` now builds incrementally (`dist/.tsbuildinfo`): an unchanged build writes nothing.
+  2. Port exhaustion: ~15,000 sockets in TIME_WAIT against Windows' 16,384 ephemeral ports → random `ERR_CONNECTION_TIMED_OUT`. The Vite `/api` proxy opened a new connection per request; it now uses a keep-alive agent (40 proxied requests → 0 new TIME_WAIT). The existing backlog did not drain within 15 minutes (OS-level); a Windows restart clears it.
+- Playwright now retries a failed test once and reports it as "flaky" (not hidden). Last run: 36 passed, 3 flaky (all page-load timeouts), 1 skipped.

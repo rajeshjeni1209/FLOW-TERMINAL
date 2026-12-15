@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Hammer + premium divergence → buy CE",
+  "description": "Index prints a hammer at a fresh 10-candle low, while the nearest-expiry ATM CE premium does NOT make a new low (divergence), and CE traded volume is building (last 3 candles ≥ 1.5× the prior 20). Buys the CE at the next candle open; stop/target on the premium. Pick an index or stock with listed options as the instrument.",
+  "instrument": { "trade": { "segment": "OPTIONS", "optionType": "CE", "strike": "ATM", "strikeOffset": 0 } },
+  "timeframe": "5m",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "hammer", "type": "CANDLE_PATTERN", "pattern": "HAMMER", "wickRatio": 2, "closePosition": 0.66, "minRangePct": 0.03, "trendLookback": 10, "source": "SIGNAL" },
+      { "id": "divergence", "type": "PREMIUM_DIVERGENCE", "lookback": 10 },
+      { "id": "premium-volume", "type": "VOLUME_BUILDUP", "recent": 3, "lookback": 20, "multiplier": 1.5, "source": "OPTION" }
+    ]
+  },
+  "exit": { "rules": [] },
+  "stopLoss": { "type": "PERCENT", "value": 20 },
+  "target": { "type": "R_MULTIPLE", "value": 2 },
+  "maxTradesPerDay": 2,
+  "timeWindow": { "start": "09:30", "end": "14:30", "squareOff": "15:15" },
+  "risk": { "mode": "AMOUNT", "value": 2000 }
+}
