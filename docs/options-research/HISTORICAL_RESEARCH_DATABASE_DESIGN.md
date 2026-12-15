@@ -27,6 +27,29 @@ _Phase 1 design · 2026-12-15 · **DESIGN ONLY: no table has been created.** The
 
 Underlying 1m candles needed for ATM selection are also archived into `options.sqlite` (`underlying_candles_1m`), so research is self-contained and reproducible. The data is small: about 375 rows per underlying per day.
 
+## 2a. Storage modes — user decision 2026-12-15
+
+The user decided that data too large to keep is fetched temporarily, checked, reduced to results, and then deleted. Only the results are kept. Each underlying has one mode, set in the archive config:
+
+| Mode | Used for | What is kept permanently | What is deleted |
+| --- | --- | --- | --- |
+| `FULL` | SENSEX, NIFTY, BANKNIFTY, FINNIFTY (~4 GB/year) | raw gz, `option_candles_1m`, `option_candles_3m`, summaries | nothing |
+| `PROCESS_AND_DISCARD` | NSE F&O stocks | summaries (§3.11–3.12), coverage, a raw-file **record** (sha256, bytes, request, status, `deleted_at`) | raw gz file and that day's 1m/3m rows, **only after** the results are verified |
+
+Processing cycle per contract-day (PROCESS_AND_DISCARD):
+1. Fetch, then write the raw gz to `options-raw/tmp/`.
+2. Parse and validate, then load the 1m rows into a temporary table.
+3. Derive 3m and compute the result rows.
+4. In one transaction, write the results and coverage, with `results_verified=1` after re-reading them (row counts, checksums of the inputs used).
+5. Delete the temporary rows, then delete the raw file. Set `research_raw_files.deleted_at`.
+
+A crash at any step leaves the raw file in `tmp/`; on restart the item resumes from step 2, so the data is never fetched twice and nothing is lost half-way. The same cycle repeats for every contract-day.
+
+Consequences, recorded as known limitations:
+- **Rule 6 (keep raw files) is relaxed for stocks by this decision.** What remains as proof of what was processed is the sha256, size, request and time of every raw response.
+- **New questions need new downloads.** A study that needs something not in the stored results must download the data again. That is only possible while Sahi still serves the contract. Whether Sahi serves expired contracts after they leave the scrip master is still UNVERIFIED (Probe A re-run). If it does not, data discarded for an expired contract is **gone for good**. So the result set must be agreed **before** stock downloads start, and kept generous.
+- Results are only as correct as the code that computed them. Each result row stores `calc_version`. A calculation bug found later can only be fixed by re-downloading the data (same limitation as above).
+
 ## 3. Tables
 
 Times are epoch ms (UTC instants; IST derived via `@flow/shared`). Prices are paise. `trade_date` is IST `YYYY-MM-DD`.
@@ -172,6 +195,39 @@ CREATE TABLE option_research_runs (
 );
 ```
 
+### 3.11 `option_contract_day_summary` — kept for every contract-day (both modes)
+```sql
+CREATE TABLE option_contract_day_summary (
+  instrument_id INTEGER NOT NULL, trade_date TEXT NOT NULL,
+  days_to_expiry INTEGER NOT NULL, moneyness_open_bp INTEGER,        -- (strike − underlying open) / underlying open, basis points
+  open INTEGER, high INTEGER, low INTEGER, close INTEGER,             -- regular session, traded minutes only
+  high_time INTEGER, low_time INTEGER, first_trade_time INTEGER, last_trade_time INTEGER,
+  volume INTEGER NOT NULL, traded_minutes INTEGER NOT NULL, provider_filled_minutes INTEGER NOT NULL,
+  outside_session_volume INTEGER NOT NULL,                           -- 15:30–15:44 rows, kept apart
+  oi_open INTEGER, oi_close INTEGER, oi_high INTEGER, oi_low INTEGER,
+  slot_close_json TEXT,     -- premium close + OI at fixed IST slots (09:20, 09:30, 10:00 … 15:00, 15:25); null where untraded
+  iv_est_open REAL, iv_est_close REAL,                               -- ESTIMATED (Black-76), null when not solvable
+  flags_summary INTEGER NOT NULL, coverage_state TEXT NOT NULL,
+  calc_version INTEGER NOT NULL, results_verified INTEGER NOT NULL DEFAULT 0, input_sha256 TEXT NOT NULL,
+  PRIMARY KEY (instrument_id, trade_date)
+) WITHOUT ROWID;
+```
+
+### 3.12 `option_underlying_day_metrics` — per underlying × expiry × day (both modes)
+```sql
+CREATE TABLE option_underlying_day_metrics (
+  underlying_id INTEGER NOT NULL, expiry_date TEXT NOT NULL, trade_date TEXT NOT NULL,
+  underlying_open INTEGER, underlying_high INTEGER, underlying_low INTEGER, underlying_close INTEGER,
+  atm_strike_open INTEGER, atm_strike_close INTEGER,
+  slots_json TEXT NOT NULL,  -- per fixed IST slot: ATM CE/PE close, straddle, ±1/±2/±5 strangles, PCR (OI, volume),
+                             -- total CE/PE OI in band, max pain (flagged if strikes missing), ATM IV ESTIMATED
+  oi_buildup_json TEXT,      -- per strike: price change × OI change class for the day
+  coverage_json TEXT NOT NULL, calc_version INTEGER NOT NULL, results_verified INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (underlying_id, expiry_date, trade_date)
+) WITHOUT ROWID;
+```
+`research_raw_files` gains `deleted_at INTEGER` (NULL = file still present).
+
 ## 4. Candle flag bits
 | Bit | Flag |
 | --- | --- |
@@ -204,7 +260,7 @@ At 250 trading days, indices-only is about 4 GB/year. All stocks at 1 expiry is 
 - dropping provider-filled rows from SQLite (they remain in the raw files and are counted in coverage);
 - external storage.
 
-This is a decision for you (see the implementation plan).
+**Decision (2026-12-15): indices `FULL`, stocks `PROCESS_AND_DISCARD`.** Stocks then keep about 16,800 summary rows/day (~200 bytes each, about 3–4 MB/day) plus underlying metrics, i.e. **about 1 GB/year**. Temporary space during a run is one contract-day at a time (a few KB to MB). Download time is unchanged (~4.7 h/day for stocks at 1 expiry), because every minute is still fetched and checked.
 
 The 3m table adds about one-third of the 1m row count. One-time backfill of currently listed contracts (history from listing): indices about 2–3 h of requests, stocks about 1–2 days of after-hours runs. Both are estimates to be confirmed in Phase 3.
 

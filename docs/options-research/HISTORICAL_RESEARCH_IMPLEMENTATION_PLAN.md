@@ -24,7 +24,7 @@ Every phase:
 | **3 — Downloader (indices only)** | `source.ts` (raw GET via limiter, background), `validate.ts`, `jobs.ts` (plan/resume/retry/pause/cancel), `planner.ts` (ATM ±15 from underlying 1m, N expiries); CLI `plan/run/status/pause/resume/cancel`; small real run: 1 underlying × 1 day | none (CLI only; own limiter) | unit: every validation flag, coverage state per case, state machine incl. crash-resume and cancel, planner band from a recorded real day; **integration:** local HTTP stub that serves the **recorded real raw probe files** (labelled fixtures, not live data) → end-to-end item → raw → rows → coverage; rerun = no duplicates | 3–4 days |
 | **4 — 3m derivation + checks** | `derive.ts` (complete windows, regular session), cross-check vs Sahi native 3m, 1m volume vs 1d | none | unit: complete/incomplete windows, provider-filled count, post-15:30 exclusion, alignment; integration: derived vs native 3m on recorded data | 1 day |
 | **5 — Server integration + scheduler** | `OptionsResearchService`; daily after-close job, market-hours pause; chain snapshots → `option_chain_points`; shared limiter instance | `index.ts` (+ guarded lines), `SahiRestMarketDataProvider` (additive getter for its limiter — **ask first**), `.env.example` (+2 vars) | unit: scheduler windows (IST), pause at 09:00, lease with server+CLI; existing 210 tests unchanged; manual: live UI responsive during a background job (stream metrics p99 delay) | 2–3 days |
-| **6 — Scale-out to F&O stocks** | universe from scrip master; storage option chosen by you; backfill of listed contracts | none | coverage report for all underlyings; disk usage within the agreed budget | 1–2 days + runtime |
+| **6 — Scale-out to F&O stocks (process-and-discard)** | universe from scrip master; summary calculators (§3.11–3.12) + verify-then-delete cycle; backfill of listed contracts | none | unit: summaries from recorded real days match a full recomputation; crash at every step of the cycle resumes without re-download or loss; raw deleted **only** after `results_verified=1`; coverage report for all underlyings; disk stays flat | 2–3 days + runtime |
 | **7 — Analytics (pure)** | Black-76 IV/Greeks (ESTIMATED), PCR, OI build-up, max pain, straddle/strangle, premium decay, effective delta, expiry and time-of-day | none | unit: textbook IV/Greeks values, put–call parity, solver edge cases (deep ITM/OTM, at expiry, no solution); **validation against stored Sahi IV snapshots** (error report, no tuning to fit) | 2–3 days |
 | **8 — Studies + workers** | zod `StudyConfig`, registry, runner in worker_threads, reuse of backtest engine + OPTIONS charges + slippage; in/out-of-sample split enforced | none | unit: no look-ahead (future candle cannot change a past result), coverage gating, charges and slippage applied, OOS split refuses reuse; integration: worker run on recorded data, cancel mid-run | 3–4 days |
 | **9 — API** | `optionsResearch.ts` routes per the API design; gateway message type | `index.ts` (+1), `@flow/shared` `GatewayMessage` (+1 variant) | Fastify `inject` tests for every route: limits, 409/422/503, disabled → 404 | 2 days |
@@ -54,18 +54,15 @@ Order rationale: correctness and data integrity first (2–4), then live-app int
 | Expired contracts not fetchable after delisting | Phase 2a decides it. If not fetchable, the daily job must finish **before 06:00 IST** the day after each expiry, and the scheduler alerts when that deadline is missed. |
 | Shared rate limit with the live app and CLI tools | background priority, one in-flight request, after-hours bulk, circuit breaker, lease |
 | Event-loop stalls → Sahi 4408 | single small transactions, workers for reads, metrics watched in Phase 5 |
-| Disk exhaustion at full stock scope (~0.4 GB/day incl. raw; 56 GB free) | your storage decision (§6), disk check before each job, job pauses below a free-space floor |
+| Disk exhaustion at full stock scope (~0.4 GB/day incl. raw; 56 GB free) | resolved by process-and-discard for stocks (~1 GB/year); disk check before each job remains |
+| Discarded stock data cannot answer new questions; if expired contracts are not re-fetchable (Probe A re-run), it is lost for good | agree a generous result set before Phase 6; `calc_version` on every result; Phase 2a decides how much risk there is |
 | Unverified Sahi semantics (15:30–15:44 candles, IV method, theta units) | flagged and excluded by default; recorded as UNVERIFIED |
 | Concurrent Claude sessions editing shared files | research lives in new files; shared-file lines in separate commits; check sessions before each phase |
 | Existing 2m aggregation accepts post-15:30 windows (`candleAggregation.ts`) | not changed here; listed for your decision because it affects existing 2m strategy results |
 | Status doc drift | update `DEVELOPMENT_STATUS.md` every phase |
 
 ## 6. Decisions needed from you before Phase 2+
-1. **Stock storage scope** (index scope is cheap: ~4 GB/year). Options:
-   - (a) all F&O stocks, ATM ±15, 1 expiry, about 110 GB/year: needs more disk;
-   - (b) all stocks but ±5 strikes;
-   - (c) a stock subset (e.g. Nifty 50);
-   - (d) all stocks, but provider-filled rows not stored in SQLite (kept in raw, counted in coverage). Saves about 40 % on illiquid strikes.
+1. ~~Stock storage scope~~ **Decided 2026-12-15:** indices kept in full (`FULL`). Stocks fetched temporarily, checked, reduced to stored results, then deleted (`PROCESS_AND_DISCARD`, DB design §2a). About 1 GB/year instead of about 110 GB. **Still open:** confirm the result set (DB design §3.11–3.12, e.g. the fixed IST slots) before stock downloads start, because anything not in the results needs a re-download later.
 2. **Expiries per underlying:** suggested 2 for indices (weekly + next), 1 for stocks.
 3. **Chain snapshots:** interval for indices during market hours (suggested 5 min) and whether to snapshot stocks at the close.
 4. **Shared limiter:** approve the small additive change to `SahiRestMarketDataProvider` in Phase 5, so the UI keeps priority over research.

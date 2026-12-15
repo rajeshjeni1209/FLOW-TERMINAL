@@ -100,6 +100,8 @@ jobs.run(): for each PENDING item (checkpointed)
    derive 3m from validated 1m ─▶ option_candles_3m (+ cross-check vs Sahi native 3m on a sample)
 ```
 
+**Storage modes (user decision 2026-12-15):** indices are `FULL` (everything above is kept). F&O stocks are `PROCESS_AND_DISCARD`: the same fetch → raw → validate → derive steps run into temporary storage. Results are computed into `option_contract_day_summary` / `option_underlying_day_metrics` and verified. Only then are the raw file and the day's 1m/3m rows deleted (a sha256 record is kept). This repeats per contract-day. See DB design §2a.
+
 ### 4.2 Intraday chain snapshots (market hours, optional, low rate)
 Index chains every N minutes, and stock chains once at the close (configurable). Each response is stored raw, then normalised into `option_chain_points` with `iv_source='SAHI'`. This is the only way to get a history of the IV and Greeks **Sahi supplies**.
 
