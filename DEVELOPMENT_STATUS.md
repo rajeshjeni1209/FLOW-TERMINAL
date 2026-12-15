@@ -14,6 +14,7 @@ _Last updated: 2026-12-15. Project rules and stack: see `CLAUDE.md` (single sour
 | Analytics track — Market Flow | **Done** (2026-12-15). See "Analytics track" below. |
 | Analytics track — Market heatmap | **Done** (2026-12-15). |
 | Analytics track — Order blocks | **Done** (2026-12-15). Next: liquidity → order-book heatmap → scanner, each on the user's OK. |
+| Historical Options Research Engine | **Phase 0 safety + 0.5 probes + Phase 1 design done** (2026-12-15) — design only, no engine code. Waiting for approval of Phase 2. See its section below. |
 
 Last validation: `scripts\validate.ps1` — build ✔, type-check ✔, 154/154 tests ✔.
 
@@ -172,6 +173,18 @@ User request: fully automated trading engine (BACKTEST > PAPER > APPROVAL > LIVE
 
 ### Waiting for the user's decision (no loosening or re-tuning done)
 Options: keep the rules (strategy fails → no LIVE); ground costs in facts (Sahi brokerage, measured live spreads instead of the 0.05 % assumption); define the target on the net risk so ≥ 1:2 after costs holds by construction (a design change, re-run design once); more capital (60 skips); larger universe (Nifty 100/200) for more signals.
+
+## Historical Options Research Engine — Phase 0 / 0.5 / 1 (2026-12-15)
+Scope agreed with the user: SENSEX, NIFTY, BANKNIFTY, FINNIFTY + NSE F&O stocks; CE/PE; ATM ±15; 1m (+3m derived from validated 1m); separate `options.sqlite`; Sahi `marketdata.read` only; free data sources. Never places orders.
+- **Phase 0:** project put under git (baseline commit `1833691`, no `.env`/DB/token; `.gitignore` hardened). Concurrent sessions idle at start. Baseline: server + web type-check OK, 210/210 unit tests, app health OK.
+- **Phase 0.5 probes** (`apps/server/probes/sahi-history-probe.ts`, 19 read-only requests, raw responses in `apps/server/data/research-probes/`):
+  - Option candles with `oi=true` return OI (7th field) at 1m/3m/5m/1d, index and stock options — **VERIFIED**.
+  - A contract expired the same day still returns full 1m + OI history — **VERIFIED**. After it leaves the scrip master — **UNVERIFIED**; re-run after 06:00 IST 2026-12-16.
+  - Contracts that expired before 2026-12-15 — **NOT AVAILABLE** (IDs never seen locally).
+  - Option chain IV and Greeks (delta/gamma/theta/vega) are **returned and populated** for ~50 % of legs (traded / near-money strikes), null for the rest. This supersedes the earlier "Greeks always null" note. Chain = snapshot only; no historical IV from Sahi.
+  - Data quality: Sahi returns provider-filled no-trade minutes (vol 0, O=H=L=C) and option candles from 15:30 to 15:44 IST with volume (meaning UNVERIFIED). The existing 2m aggregation treats post-15:30 windows as complete — noted, not changed.
+- **Phase 1 design:** `docs/options-research/` — `HISTORICAL_ENGINE_ARCHITECTURE.md`, `HISTORICAL_DATA_SOURCE_MATRIX.md`, `HISTORICAL_RESEARCH_DATABASE_DESIGN.md`, `HISTORICAL_RESEARCH_API_DESIGN.md`, `HISTORICAL_RESEARCH_IMPLEMENTATION_PLAN.md`.
+- **Not built:** any research engine code, tables, routes or UI. Next: Phase 2a (Probe A re-run) and Phase 2 (research DB foundation), on the user's approval and storage-scope decision.
 
 ## History
 Detailed log of earlier work, kept for reference. The "Phase 2–8" entries below come from the original phase plan, which has been replaced by the stage plan above.
