@@ -35,7 +35,9 @@ export const ruleSchema = z.discriminatedUnion('type', [
     minSectorMembers: z.number().int().min(1).max(50).default(3) }),
   z.object({ ...base, type: z.literal('SPREAD'), maxSpreadPct: z.number().positive().max(5).default(0.05) }),
   z.object({ ...base, type: z.literal('VOLUME_BUILDUP'), recent: period(20).default(3), lookback: period().default(20), multiplier: z.number().min(1).max(20).default(1.5),
-    source: z.enum(['SIGNAL', 'OPTION']).default('OPTION') })
+    source: z.enum(['SIGNAL', 'OPTION']).default('OPTION') }),
+  z.object({ ...base, type: z.literal('RSI'), period: z.number().int().min(2).max(100).default(14), condition: z.enum(['BELOW', 'ABOVE']), value: z.number().gt(0).lt(100) }),
+  z.object({ ...base, type: z.literal('PRICE_VS_MA'), ma: z.enum(['SMA', 'EMA']).default('SMA'), period: period(), condition: z.enum(['ABOVE', 'BELOW']) })
 ]);
 
 export const strategySchema = z.object({

@@ -16,7 +16,7 @@ _Last updated: 2026-12-15. Project rules and stack: see `CLAUDE.md` (single sour
 | Analytics track — Order blocks | **Done** (2026-12-15). Next: liquidity → order-book heatmap → scanner, each on the user's OK. |
 | Historical Options Research Engine | **Phase 0 safety + 0.5 probes + Phase 1 design done** (2026-12-15) — design only, no engine code. Waiting for approval of Phase 2. See its section below. |
 
-Last validation: `scripts\validate.ps1` — build ✔, type-check ✔, 154/154 tests ✔.
+Last validation (2026-12-16): shared build ✔, server + web type-check ✔, 220/220 unit tests ✔.
 
 ## Decisions
 - **Product:** FLOW TERMINAL, a local multi-asset trading analytics terminal for the Indian market (NSE/BSE). Instruments are never hardcoded: indices (Sensex, Nifty, BankNifty, FinNifty), stocks, futures and CE/PE options are supported equally. Sensex is only the first instrument tested.
@@ -185,6 +185,16 @@ Scope agreed with the user: SENSEX, NIFTY, BANKNIFTY, FINNIFTY + NSE F&O stocks;
   - Data quality: Sahi returns provider-filled no-trade minutes (vol 0, O=H=L=C) and option candles from 15:30 to 15:44 IST with volume (meaning UNVERIFIED). The existing 2m aggregation treats post-15:30 windows as complete — noted, not changed.
 - **Phase 1 design:** `docs/options-research/` — `HISTORICAL_ENGINE_ARCHITECTURE.md`, `HISTORICAL_DATA_SOURCE_MATRIX.md`, `HISTORICAL_RESEARCH_DATABASE_DESIGN.md`, `HISTORICAL_RESEARCH_API_DESIGN.md`, `HISTORICAL_RESEARCH_IMPLEMENTATION_PLAN.md`.
 - **Not built:** any research engine code, tables, routes or UI. Next: Phase 2a (Probe A re-run) and Phase 2 (research DB foundation), on the user's approval and storage-scope decision.
+
+## Strategy research — daily index strategies + RSI(2) dip-buy (2026-12-15/16)
+User asked for a high-win-rate strategy found and tested on past data. Nothing stored: analyses read flow.sqlite read-only; NSE files were downloaded to a temp folder, reduced to 3 index rows/day and deleted.
+- **Method:** 34 pre-registered configs (intraday ORB / gap fade / first-hour momentum on 5m; daily SMA trend / RSI(2) dip-buy / Donchian / overnight). Best per family chosen on NIFTY 2016-12 → 2023-11 by profit factor (min trades), then ONE test on 2023-11 → 2026-12 and SENSEX. Costs: FUTURES preset (UNVERIFIED) + 0.01 %/fill slippage + a rollover round trip per month-end held; 1 lot (current lot sizes); index level as a futures proxy.
+- **Intraday:** every family loses after costs in the design period (PF 0.65–0.81). No intraday edge — consistent with Stage 2 research.
+- **Extra unseen data (NSE):** `nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv` — VERIFIED available from **2012-02-21** (404 before), plain curl, no cookies; names change over time (S&P CNX Nifty / CNX Nifty / Nifty 50; CNX Bank / Nifty Bank; CNX Finance / Nifty Financial Services); date format dd-mm-yyyy or dd/mm/yyyy. Overlap with Sahi (11 days, Dec 2016): closes identical (0.00 diff).
+- **RSI(2) < 10 above SMA 200, exit close > SMA 5** on unseen data: NIFTY 2012–16 35 tr, win 69 %, PF 1.18; BANKNIFTY 2012–26 123 tr, win 64 %, PF 1.28; FINNIFTY 2012–26 129 tr, win 67 %, PF 1.77 — positive after costs everywhere, but **PF ≥ 1.3 LIVE gate not met on NIFTY/BANKNIFTY**; far below buy-and-hold in rupees (small time in market). SMA trend: positive but below buy-and-hold (beta). Donchian: inconsistent. Overnight: weak, ~flat 2023–26.
+- **Built:** rules `RSI` (Wilder; needs 10 × period + 1 candles so live and backtest windows agree) and `PRICE_VS_MA` (SMA/EMA); template `10-rsi2-dip-buy-index-daily.json` (research candidate, not LIVE). 10 new tests (indicator hand values, window insensitivity, PASS/FAIL/NO_DATA, schema, backtester entry/exit).
+- **Engine check (cached Sahi daily, 2017–2026):** trade counts identical to the standalone study (NIFTY 67/27, SENSEX 71/26). SENSEX: 97 tr, win 68 %, PF 1.76 overall, but only PF 1.12 in 2017–23 vs 4.85 in 2023–26 (same pattern as NIFTY; SENSEX is highly correlated with NIFTY, so not independent evidence). The engine has no rollover cost, so its PF is slightly higher than the study's. The template's 5 % safety stop **hurts** (5 stop-outs that later recovered; SENSEX 2017–23 PF 0.98) — open decision for the user. A 10-day maximum hold (part of the study) is not in the engine; it affected 1–2 trades in 10 years.
+- **Next:** signal-only forward test of the RSI(2) template on NIFTY / BANKNIFTY / FINNIFTY / SENSEX (no orders), on the user's OK.
 
 ## History
 Detailed log of earlier work, kept for reference. The "Phase 2–8" entries below come from the original phase plan, which has been replaced by the stage plan above.

@@ -1,5 +1,5 @@
 import type { Candle, CandleSize, MarketQuote, OptionLegRef, OrderFlowSnapshot, RuleConfig, RuleResult, RuleStatus } from '@flow/shared';
-import { averageBefore, ema, highestBefore, lowestBefore, rollingVwap, sessionVwap } from './indicators.js';
+import { averageBefore, ema, highestBefore, lowestBefore, rollingVwap, rsi, sessionVwap, sma } from './indicators.js';
 
 /** Everything a rule may look at. `candles` are CLOSED candles only, ascending; the last one is "now". */
 export interface RuleContext {
@@ -49,6 +49,10 @@ export function candlesRequired(rule: RuleConfig, timeframe: CandleSize): number
     case 'BREADTH': return 1;
     case 'SPREAD': return 1;
     case 'VOLUME_BUILDUP': return rule.source === 'SIGNAL' ? rule.recent + rule.lookback : 1;
+    // Wilder smoothing depends on its seed; 10 × period candles make the seed's weight negligible (≈ e^-10), so live and
+    // backtest windows of different lengths give the same value.
+    case 'RSI': return rule.period * 10 + 1;
+    case 'PRICE_VS_MA': return rule.period;
   }
 }
 
@@ -342,6 +346,25 @@ export function evaluateRule(rule: RuleConfig, ctx: RuleContext): Outcome {
       const recent = vols.slice(start).reduce((a, b) => a + b, 0) / rule.recent;
       const ratio = recent / base;
       return out(label, ratio >= rule.multiplier ? 'PASS' : 'FAIL', `Recent avg ${n(recent)} = ${ratio.toFixed(2)}× base avg ${n(base)}${onOption ? ' (option traded volume)' : ''}`, ratio, rule.multiplier);
+    }
+
+    case 'RSI': {
+      const below = rule.condition === 'BELOW';
+      const label = `RSI(${rule.period}) ${below ? '<' : '>'} ${rule.value}`;
+      const need = candlesRequired(rule, ctx.timeframe);
+      if (candles.length < need) return out(label, 'NO_DATA', `Need ${need} closed candles, have ${candles.length}`);
+      const r = rsi(closes, rule.period)[i]!;
+      const pass = below ? r < rule.value : r > rule.value;
+      return out(label, pass ? 'PASS' : 'FAIL', `RSI(${rule.period}) ${r.toFixed(1)}`, r, rule.value, `RSI(${rule.period}) ${below ? 'rises to' : 'falls to'} ${rule.value}`);
+    }
+
+    case 'PRICE_VS_MA': {
+      const label = `Close ${rule.condition.toLowerCase()} ${rule.ma} ${rule.period}`;
+      const m = (rule.ma === 'SMA' ? sma : ema)(closes, rule.period)[i];
+      if (m == null) return out(label, 'NO_DATA', `Need ${rule.period} closed candles, have ${candles.length}`);
+      const pass = rule.condition === 'ABOVE' ? last.close > m : last.close < m;
+      return out(label, pass ? 'PASS' : 'FAIL', `Close ${rs(last.close)} vs ${rule.ma} ${rule.period} ${rs(m)}`, last.close, m,
+        `Close ${rule.condition === 'ABOVE' ? 'below' : 'above'} ${rule.ma} ${rule.period} ${rs(m)}`);
     }
   }
   return out('unknown', 'NO_DATA', 'Unknown rule');

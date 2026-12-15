@@ -35,6 +35,27 @@ export function ema(values: number[], period: number): (number | null)[] {
   return out;
 }
 
+/**
+ * Wilder RSI: seeded with the simple average gain/loss of the first `period` changes, then smoothed with 1/period.
+ * Null during warm-up. 100 when there was no loss, 50 when the window had neither gains nor losses.
+ */
+export function rsi(values: number[], period: number): (number | null)[] {
+  const out: (number | null)[] = new Array(values.length).fill(null);
+  if (values.length <= period) return out;
+  let gain = 0; let loss = 0;
+  for (let i = 1; i <= period; i++) { const ch = values[i] - values[i - 1]; gain += Math.max(ch, 0); loss += Math.max(-ch, 0); }
+  gain /= period; loss /= period;
+  const value = () => (gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : 100 - 100 / (1 + gain / loss));
+  out[period] = value();
+  for (let i = period + 1; i < values.length; i++) {
+    const ch = values[i] - values[i - 1];
+    gain = (gain * (period - 1) + Math.max(ch, 0)) / period;
+    loss = (loss * (period - 1) + Math.max(-ch, 0)) / period;
+    out[i] = value();
+  }
+  return out;
+}
+
 const typical = (c: Candle) => (c.high + c.low + c.close) / 3;
 
 /**

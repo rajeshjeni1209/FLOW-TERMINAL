@@ -65,6 +65,10 @@ export type RuleConfig = RuleBase & (
   | { type: 'SPREAD'; maxSpreadPct: number }
   /** Volume build-up: average volume of the last `recent` candles ≥ multiplier × average of the `lookback` candles before them. */
   | { type: 'VOLUME_BUILDUP'; recent: number; lookback: number; multiplier: number; source: 'SIGNAL' | 'OPTION' }
+  /** RSI (Wilder) of closes on the last closed candle: BELOW passes when RSI < value, ABOVE when RSI > value. */
+  | { type: 'RSI'; period: number; condition: 'BELOW' | 'ABOVE'; value: number }
+  /** Close of the last closed candle above / below its simple or exponential moving average. */
+  | { type: 'PRICE_VS_MA'; ma: 'SMA' | 'EMA'; period: number; condition: 'ABOVE' | 'BELOW' }
 | { type: 'BID_ASK_IMBALANCE'; condition: 'BID_HEAVY' | 'ASK_HEAVY'; threshold: number }
 );
 export type RuleType = RuleConfig['type'];

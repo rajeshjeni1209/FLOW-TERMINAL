@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "RSI(2) dip-buy in uptrend (daily, index)",
+  "description": "Research candidate, NOT validated for LIVE. Long when RSI(2) < 10 while the close is above SMA 200; exit at the next open after a close above SMA 5. 5 % safety stop; the target is set far away so the exit rule decides. Positive after costs on unseen data (NIFTY 2012–16, BANKNIFTY, FINNIFTY) but PF ≥ 1.3 not met everywhere — forward-test only.",
+  "instrument": { "trade": { "segment": "FUTURES" } },
+  "timeframe": "1d",
+  "direction": "BULLISH",
+  "entry": {
+    "logic": "ALL",
+    "rules": [
+      { "id": "rsi2-dip", "type": "RSI", "period": 2, "condition": "BELOW", "value": 10 },
+      { "id": "above-sma200", "type": "PRICE_VS_MA", "ma": "SMA", "period": 200, "condition": "ABOVE" }
+    ]
+  },
+  "exit": { "rules": [ { "id": "close-above-sma5", "type": "PRICE_VS_MA", "ma": "SMA", "period": 5, "condition": "ABOVE" } ] },
+  "stopLoss": { "type": "PERCENT", "value": 5 },
+  "target": { "type": "PERCENT", "value": 50 },
+  "maxTradesPerDay": 1,
+  "timeWindow": { "start": "09:15", "end": "15:15", "squareOff": "15:20" },
+  "risk": { "mode": "AMOUNT", "value": 2000 }
+}
