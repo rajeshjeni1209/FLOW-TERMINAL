@@ -3,7 +3,7 @@ import { expectNoHorizontalOverflow, openView, requireMarketFlowData } from './h
 
 // Runs in every project (desktop 1600×1000, laptop 1280×800, phone Pixel 7) via the @layout tag.
 test.describe('layout @layout', () => {
-  for (const view of ['Market Flow', 'Chart', 'Heatmap', 'Options', 'Strategy', 'Paper']) {
+  for (const view of ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Live Paper', 'Replay Practice']) {
     test(`${view}: no sideways scrolling`, async ({ page }) => {
       await openView(page, view);
       await page.waitForTimeout(1500);

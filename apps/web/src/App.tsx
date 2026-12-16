@@ -6,7 +6,7 @@ import { istDateTime } from './lib/format';
 import { useGateway } from './hooks/useGateway';
 import { useNow } from './hooks/useNow';
 import { useNotices } from './hooks/useNotices';
-import { TopBar, VIEWS, type View } from './components/TopBar';
+import { SideNav, TopBar, VIEWS, type View } from './components/TopBar';
 import { SearchBox } from './components/SearchBox';
 import { WatchlistRail, type Watchlist } from './components/WatchlistRail';
 import { InstrumentHeader } from './components/InstrumentHeader';
@@ -20,7 +20,7 @@ import { HeatmapView } from './components/HeatmapView';
 import { OrderBlockPanel } from './components/OrderBlockPanel';
 import { LevelsPanel } from './components/LevelsPanel';
 import { PracticeView } from './components/PracticeView';
-import { Segmented } from './components/ui';
+import { OrderFlowView } from './components/OrderFlowView';
 import { Empty } from './components/ui';
 
 type Health = { credentialsConfigured: boolean; scripMasterImportedAt: number | null };
@@ -32,17 +32,25 @@ const store = (key: string, value: unknown) => { try { localStorage.setItem(key,
 
 const MAX_STREAM_IDS = 100;
 
+/** Resolves a view name (case-insensitive) including renamed ones: Terminal → Chart, Paper → the paper tab last used. */
+function toView(name: string | null | undefined): View | null {
+  const n = name?.toLowerCase();
+  if (!n) return null;
+  if (n === 'terminal') return 'Chart';
+  if (n === 'paper') return stored<string>('flow.paperMode', 'Replay practice') === 'Live paper' ? 'Live Paper' : 'Replay Practice';
+  return VIEWS.find(v => v.toLowerCase() === n) ?? null;
+}
+
 export default function App() {
   const gateway = useGateway();
   const now = useNow(1000);
   const { notices, notify, dismiss } = useNotices();
 
-  // 'Terminal' was renamed 'Chart'; unknown stored values fall back to Market Flow.
-  // A ?view= deep link wins immediately (not only once the live connection is up).
+  // A ?view= deep link wins immediately (not only once the live connection is up). Old names map to their successors;
+  // unknown stored values fall back to Market Flow.
   const [view, setView] = useState<View>(() => {
-    const linked = new URLSearchParams(location.search).get('view')?.toLowerCase();
-    const v = (linked && VIEWS.find(x => x.toLowerCase() === linked)) || stored<string>('flow.view', 'Market Flow');
-    return v === 'Terminal' ? 'Chart' : (VIEWS as readonly string[]).includes(v) ? v as View : 'Market Flow';
+    const linked = new URLSearchParams(location.search).get('view');
+    return toView(linked) ?? toView(stored<string>('flow.view', 'Market Flow')) ?? 'Market Flow';
   });
   const [selected, setSelected] = useState<InstrumentSummary | null>(null);
   const [mode, setMode] = useState<StreamMode>(() => stored<StreamMode>('flow.mode', 'QUOTE'));
@@ -55,8 +63,6 @@ export default function App() {
   const [activeList, setActiveList] = useState<number | null>(() => stored<number | null>('flow.watchlist', null));
   const [positionIds, setPositionIds] = useState<number[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
-  const [paperMode, setPaperMode] = useState<'Replay practice' | 'Live paper'>(() => stored<'Replay practice' | 'Live paper'>('flow.paperMode', 'Replay practice'));
-  useEffect(() => store('flow.paperMode', paperMode), [paperMode]);
 
   useEffect(() => store('flow.view', view), [view]);
   useEffect(() => store('flow.mode', mode), [mode]);
@@ -71,7 +77,7 @@ export default function App() {
     api<Health>('/api/health').then(setHealth).catch(() => setHealth(null));
     // Deep link (?i=<instrumentId>&view=Options) wins over the last-used instrument.
     const params = new URLSearchParams(location.search);
-    const linkedView = VIEWS.find(v => v.toLowerCase() === params.get('view')?.toLowerCase());
+    const linkedView = toView(params.get('view'));
     if (linkedView) setView(linkedView);
     const lastId = Number(params.get('i') ?? stored<number | null>('flow.selected', null) ?? NaN);
     if (Number.isSafeInteger(lastId) && !selected) api<InstrumentSummary>(`/api/instruments/${lastId}`).then(setSelected).catch(() => undefined);
@@ -158,8 +164,8 @@ export default function App() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [selected?.id, view, reloadKey]);
 
-  // The Chart view shows the order book, so it switches the stream to DEPTH when an instrument is opened there.
-  useEffect(() => { if (view === 'Chart' && selected) setMode(m => (m === 'DEPTH' ? m : 'DEPTH')); }, [view, selected?.id]);
+  // Chart and Order Flow show the order book, so they switch the stream to DEPTH when an instrument is opened there.
+  useEffect(() => { if ((view === 'Chart' || view === 'Order Flow') && selected) setMode(m => (m === 'DEPTH' ? m : 'DEPTH')); }, [view, selected?.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -189,7 +195,8 @@ export default function App() {
       : gateway.status?.lastError ? { kind: 'warn', text: `Sahi: ${gateway.status.lastError}` } : null;
 
   return <div className={`app ${view === 'Market Flow' || view === 'Heatmap' ? 'wide' : ''}`}>
-    <TopBar view={view} onView={setView} link={gateway.link} status={gateway.status} now={now} search={<SearchBox onSelect={select} />} />
+    <SideNav view={view} onView={setView} />
+    <TopBar link={gateway.link} status={gateway.status} now={now} search={<SearchBox onSelect={select} />} />
     <WatchlistRail watchlists={watchlists} activeId={activeList} selectedId={selected?.id ?? null} ticks={gateway.ticks}
       onActivate={setActiveList} onSelect={select}
       onCreate={name => mutateList(async () => { const w = await api<{ id: number }>('/api/watchlists', { body: { name } }); setActiveList(w.id); })}
@@ -208,13 +215,10 @@ export default function App() {
         ? <MarketFlowView live={gateway.marketFlow} onOpen={openById} notify={notify} />
         : view === 'Heatmap'
         ? <HeatmapView onOpen={openById} />
-        : view === 'Paper'
-        ? <>
-          <div className="paper-mode"><Segmented label="Paper mode" options={['Replay practice', 'Live paper'] as const} value={paperMode} onChange={setPaperMode} /></div>
-          {paperMode === 'Replay practice'
-            ? <PracticeView instrument={selected} notify={notify} />
-            : <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />}
-        </>
+        : view === 'Replay Practice'
+        ? <PracticeView instrument={selected} notify={notify} />
+        : view === 'Live Paper'
+        ? <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />
         : !selected
           ? <Empty>Search an instrument (<kbd>Ctrl K</kbd>) or pick one from a watchlist.
               {health?.scripMasterImportedAt != null && <small className="dim"> Scrip master imported {istDateTime(health.scripMasterImportedAt)} IST.</small>}</Empty>
@@ -230,6 +234,7 @@ export default function App() {
                 <OrderFlowPanel snapshot={gateway.orderFlow.get(selected.id)} mode={mode} />
               </div>
             </div>}
+            {view === 'Order Flow' && <OrderFlowView instrument={selected} tick={tick} snapshot={gateway.orderFlow.get(selected.id)} mode={mode} onDepthMode={() => setMode('DEPTH')} notify={notify} />}
             {view === 'Options' && <OptionChainView underlying={selected} underlyingTick={tick} onPick={openById} notify={notify} />}
             {view === 'Strategy' && <StrategyView instrument={selected} notify={notify} />}
           </>}

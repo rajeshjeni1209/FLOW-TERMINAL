@@ -4,21 +4,39 @@ import type { ServerLink } from '../hooks/useGateway';
 import { istTime } from '../lib/format';
 import { marketSession } from '../lib/market';
 
-export const VIEWS = ['Market Flow', 'Chart', 'Heatmap', 'Options', 'Strategy', 'Paper'] as const;
+export const VIEWS = ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Live Paper', 'Replay Practice'] as const;
 export type View = typeof VIEWS[number];
+
+/** Small glyph per tab (text, no icon font). */
+const GLYPH: Record<View, string> = { 'Market Flow': '≋', Chart: '◩', 'Order Flow': '⇅', Heatmap: '▦', Options: '⊞', Strategy: '◇', 'Live Paper': '●', 'Replay Practice': '↺' };
+const GROUPS: { label: string; views: View[] }[] = [
+  { label: 'Market', views: ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options'] },
+  { label: 'Research', views: ['Strategy'] },
+  { label: 'Paper trading', views: ['Live Paper', 'Replay Practice'] }
+];
 
 function Dot({ state, label, title }: { state: 'ok' | 'warn' | 'bad'; label: string; title: string }) {
   return <span className={`dot dot-${state}`} title={title}><i />{label}</span>;
 }
 
-export function TopBar({ view, onView, search, link, status, now }: { view: View; onView: (v: View) => void; search: ReactNode; link: ServerLink; status: GatewayStatus | null; now: number }) {
+/** Left-hand navigation: brand on top, every view as a vertical tab (Alt+1…8). */
+export function SideNav({ view, onView }: { view: View; onView: (v: View) => void }) {
+  return <aside className="sidenav">
+    <div className="brand"><img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" /><strong>RJ</strong><small>TERMINAL</small></div>
+    <nav className="views" aria-label="Views">
+      {GROUPS.map(g => <div className="views-group" key={g.label}>
+        <span className="views-label">{g.label}</span>
+        {g.views.map(v => <button key={v} className={v === view ? 'on' : ''} aria-current={v === view ? 'page' : undefined} onClick={() => onView(v)}
+          data-glyph={GLYPH[v]} title={`Alt+${VIEWS.indexOf(v) + 1}`}>{v}</button>)}
+      </div>)}
+    </nav>
+  </aside>;
+}
+
+export function TopBar({ search, link, status, now }: { search: ReactNode; link: ServerLink; status: GatewayStatus | null; now: number }) {
   const session = marketSession(now);
   const feed = !status ? 'bad' : status.connected ? 'ok' : status.subscribedInstrumentIds.length ? 'warn' : 'bad';
   return <header className="topbar">
-    <div className="brand"><img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" /><strong>RJ</strong><small>TERMINAL</small></div>
-    <nav className="tabs" aria-label="Views">
-      {VIEWS.map((v, i) => <button key={v} className={v === view ? 'on' : ''} aria-current={v === view ? 'page' : undefined} onClick={() => onView(v)} title={`Alt+${i + 1}`}>{v}</button>)}
-    </nav>
     {search}
     <div className="health">
       <Dot state={link === 'open' ? 'ok' : link === 'connecting' ? 'warn' : 'bad'} label="Server" title={`Local server: ${link}`} />

@@ -14,6 +14,7 @@ import type { MarketFlowService } from '../marketflow/service.js';
 import type { HeatmapService } from '../heatmap/service.js';
 import type { OrderBlockService } from '../analysis/orderBlockService.js';
 import type { SettingsStore } from '../settings/settings.js';
+import type { CandleFlowStore } from '../application/CandleFlowStore.js';
 
 /** Everything route modules need; built once in index.ts. */
 export interface AppContext {
@@ -32,6 +33,8 @@ export interface AppContext {
   heatmap: HeatmapService;
   orderBlocks: OrderBlockService;
   settings: SettingsStore;
+  /** Live per-candle order flow (estimated buy/sell, visible book) for streamed instruments. */
+  candleFlow: CandleFlowStore;
 }
 
 export type RouteModule = (app: FastifyInstance, ctx: AppContext) => void;

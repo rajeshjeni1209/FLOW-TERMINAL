@@ -2,7 +2,7 @@ import { isCandleSize, isStreamMode } from '@flow/shared';
 import { sqliteDb } from '../../db/database.js';
 import { HttpError, parseId, parseIdList, type RouteModule } from '../http.js';
 
-export const marketRoutes: RouteModule = (app, { instruments, stream, rest, orderFlow, gateway }) => {
+export const marketRoutes: RouteModule = (app, { instruments, stream, rest, orderFlow, gateway, candleFlow }) => {
   app.get('/api/instruments', async (request) => {
     const q = (request.query as { q?: string }).q?.trim() ?? '';
     return q ? instruments.search(q, 30) : [];
@@ -62,6 +62,12 @@ export const marketRoutes: RouteModule = (app, { instruments, stream, rest, orde
   });
 
   app.get('/api/order-flow/snapshot', async (request) => orderFlow.getSnapshot(parseIdList((request.query as { i?: string }).i)));
+  app.get('/api/orderflow/:id/candles', async (request) => {
+    const id = parseId((request.params as { id: string }).id);
+    const size = (request.query as { size?: string }).size === '5m' ? '5m' : '1m';
+    return { instrumentId: id, size, since: candleFlow.since(id), candles: candleFlow.candles(id, size),
+      note: 'Built live from the Sahi stream since the app started streaming this instrument (no history). Buy/sell volume is ESTIMATED (tick rule); book quantities are broker-visible levels, not the full exchange book.' };
+  });
   app.get('/api/orderflow/:id', async (request) => {
     const [snapshot] = orderFlow.getSnapshot([parseId((request.params as { id: string }).id)]);
     if (!snapshot) throw new HttpError(404, 'No order-flow snapshot yet. Select QUOTE or DEPTH mode.');

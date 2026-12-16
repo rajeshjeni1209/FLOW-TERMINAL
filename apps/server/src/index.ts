@@ -19,6 +19,7 @@ import { forwardRoutes } from './api/routes/forward.js';
 import { ForwardRunner } from './forward/runner.js';
 import { ForwardRepository } from './forward/repository.js';
 import { OrderFlowAnalytics } from './application/OrderFlowAnalytics.js';
+import { CandleFlowStore } from './application/CandleFlowStore.js';
 import { AnalyticsEngine } from './application/AnalyticsEngine.js';
 import { PaperTradingEngine } from './application/PaperTradingEngine.js';
 import { BacktestEngine } from './application/BacktestEngine.js';
@@ -38,6 +39,7 @@ const auth = new SahiAuthService();
 const ticks = new TickBatchRepository();
 const gateway = new Gateway(app.server);
 const orderFlow = new OrderFlowAnalytics();
+const candleFlow = new CandleFlowStore();
 const forwardEvents = new ForwardRepository();
 const settings = new SettingsStore();
 // Market Flow streams ~436 instruments; those are summarised into minute snapshots instead of being
@@ -48,7 +50,7 @@ const stream: SahiMarketDataProvider = new SahiMarketDataProvider(auth, (tick) =
   if (marketFlow?.handles(tick.instrumentId) && !stream.isRequested(tick.instrumentId)) return;
   ticks.enqueue(tick);
   gateway.publish(tick);
-  if (tick.quote) gateway.publishOrderFlow(orderFlow.update(tick));
+  if (tick.quote) { gateway.publishOrderFlow(orderFlow.update(tick)); candleFlow.add(tick); }
 }, (e) => forwardEvents.event(e.type === 'CONNECTED' ? 'WS_CONNECTED' : 'WS_DISCONNECTED', { code: e.code ?? null }));
 const rest = new SahiRestMarketDataProvider(auth);
 marketFlow = new MarketFlowService({ rest, stream, gateway, settings, log: (msg, extra) => app.log.info(extra ?? {}, msg) });
@@ -68,7 +70,8 @@ const ctx: AppContext = {
   marketFlow,
   heatmap: new HeatmapService({ rest, marketFlow, settings, log: (msg, extra) => app.log.info(extra ?? {}, msg) }),
   orderBlocks: new OrderBlockService({ rest, settings }),
-  settings
+  settings,
+  candleFlow
 };
 
 app.setErrorHandler((error: FastifyError, request, reply) => {
