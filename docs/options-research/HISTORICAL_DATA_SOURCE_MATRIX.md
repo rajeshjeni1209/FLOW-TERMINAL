@@ -99,6 +99,17 @@ Note: `DEVELOPMENT_STATUS.md` says Greeks were null in every chain seen before. 
 | NSE F&O bhavcopy, depth | | **VERIFIED 2026-12-16:** old-format files exist for 2001-07-02, 2005-01-03, 2010-01-05 (NIFTY options from index-option launch, 2001). Early years: many strikes untraded (OPEN 0, theoretical close). |
 | BSE derivatives bhavcopy (UDiFF) | daily OHLC, settle, OI, volume, underlying price, lot for SENSEX/BANKEX options and futures | **VERIFIED 2026-12-16:** `www.bseindia.com/download/Bhavcopy/Derivative/BhavCopy_BSE_FO_0_0_0_YYYYMMDD_F_0000.CSV` (plain CSV, plain curl) for 2024-12-16 and 2026-12-14; index options `FinInstrmTp=IDO`, `TckrSymb=SENSEX`. Files before the UDiFF switch (mid-2024) and their URL format: **UNVERIFIED**. SENSEX weekly options were relaunched in 2023; earlier SENSEX options were thinly traded. |
 
+### Third-party 1m options dataset (Dhan-derived, GitHub) — validated 2026-12-16
+Source: `github.com/Ved-Aghera-15/dhan-nifty-sensex-options-1min` release `data-v1`. Kept unmodified at `apps/server/data/external/dhan-github-nifty-sensex-1min/` (gitignored), with SHA256 verified and metadata in `SOURCE.json`.
+| Check | NIFTY | SENSEX |
+| --- | --- | --- |
+| Coverage | 2021-11-17 → 2026-11-13, 0 of 1,234 trading days missing (6 short days) | 2023-05-15 → 2026-11-13, 0 of 866 missing (18 short days) |
+| Series | ATM ±10, CE+PE, **nearest weekly expiry** (all 54 sample days), 09:15–15:29, OHLC + volume + IV + OI + strike + spot | same |
+| OHLC consistency / non-positive prices | 0 / 0 | 0 / 0 |
+| Spot vs Sahi 1m index (Aug 2024 → Nov 2026) | 207,930 min: = Sahi close 83.7 %, ≤ 1 pt 95.6 %, max 86.3 | 207,932 min: = 92.4 %, ≤ 1 pt 95.5 %, max 231.3 |
+| vs official bhavcopy (sample days) | 36 days, 1,227 contract-days: OPEN exact 99.7 %, HIGH 85.0 %, LOW 87.9 % | 18 days, 493: OPEN 98.4 %, HIGH 67.8 %, LOW 69.2 % |
+**Verdict: USABLE WITH CORRECTIONS.** Minute highs and lows go beyond the official exchange day range on about 13 % (NIFTY) and 25 % (SENSEX) of contract-days (spurious wicks). Such minutes must be **flagged** against the bhavcopy day range before any stop/target simulation; they are never deleted or altered. The exchange CLOSE (weighted average of the last 30 min) is not comparable with the 15:29 minute close. IV is null on 8.7 % / 4.5 % of leg-minutes. Direct option comparison with Sahi is impossible: the dataset ends before the earliest contract ID known locally (15-Dec-2026 expiry).
+
 ### Sahi daily index candles on exchange holidays (rule 8)
 **VERIFIED:** Sahi's 1d index candles include provider-filled exchange holidays: O=H=L=C = previous close, volume 0. That is 99 per index between 2016-12 and 2026-12 (e.g. 2018-02-13, 2018-10-02, 2021-11-05). They must be flagged or dropped before any daily indicator is computed.
 
