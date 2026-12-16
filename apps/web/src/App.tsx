@@ -19,6 +19,8 @@ import { MarketFlowView } from './components/MarketFlowView';
 import { HeatmapView } from './components/HeatmapView';
 import { OrderBlockPanel } from './components/OrderBlockPanel';
 import { LevelsPanel } from './components/LevelsPanel';
+import { PracticeView } from './components/PracticeView';
+import { Segmented } from './components/ui';
 import { Empty } from './components/ui';
 
 type Health = { credentialsConfigured: boolean; scripMasterImportedAt: number | null };
@@ -53,6 +55,8 @@ export default function App() {
   const [activeList, setActiveList] = useState<number | null>(() => stored<number | null>('flow.watchlist', null));
   const [positionIds, setPositionIds] = useState<number[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
+  const [paperMode, setPaperMode] = useState<'Replay practice' | 'Live paper'>(() => stored<'Replay practice' | 'Live paper'>('flow.paperMode', 'Replay practice'));
+  useEffect(() => store('flow.paperMode', paperMode), [paperMode]);
 
   useEffect(() => store('flow.view', view), [view]);
   useEffect(() => store('flow.mode', mode), [mode]);
@@ -205,7 +209,12 @@ export default function App() {
         : view === 'Heatmap'
         ? <HeatmapView onOpen={openById} />
         : view === 'Paper'
-        ? <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />
+        ? <>
+          <div className="paper-mode"><Segmented label="Paper mode" options={['Replay practice', 'Live paper'] as const} value={paperMode} onChange={setPaperMode} /></div>
+          {paperMode === 'Replay practice'
+            ? <PracticeView instrument={selected} notify={notify} />
+            : <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />}
+        </>
         : !selected
           ? <Empty>Search an instrument (<kbd>Ctrl K</kbd>) or pick one from a watchlist.
               {health?.scripMasterImportedAt != null && <small className="dim"> Scrip master imported {istDateTime(health.scripMasterImportedAt)} IST.</small>}</Empty>

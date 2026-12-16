@@ -29,6 +29,7 @@ import { HeatmapService } from './heatmap/service.js';
 import { heatmapRoutes } from './api/routes/heatmap.js';
 import { OrderBlockService } from './analysis/orderBlockService.js';
 import { analysisRoutes } from './api/routes/analysis.js';
+import { practiceRoutes } from './api/routes/practice.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
 
@@ -102,6 +103,7 @@ forwardRoutes(app, ctx);
 marketFlowRoutes(app, ctx);
 heatmapRoutes(app, ctx);
 analysisRoutes(app, ctx);
+practiceRoutes(app, ctx);
 
 await app.listen({ port: config.PORT, host: '127.0.0.1' });
 await ctx.forward.start();

@@ -493,3 +493,24 @@ tr.dim td { color: var(--text-3); }
 .sig.down .sig-side { color: var(--down); font-weight: 600; }
 .sig.dim { opacity: 0.55; }
 .sig-time { font-family: var(--font-mono); }
+
+/* Paper: replay practice */
+.paper-mode { margin-bottom: 10px; }
+.practice { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
+.practice-journal { grid-column: 1 / -1; }
+.practice-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.practice-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.practice-clock { font-family: var(--font-mono); font-size: 15px; }
+.practice-chart { height: 460px; }
+.practice-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.practice-inputs label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-3); }
+.practice-inputs input { width: 100%; min-width: 0; }
+.practice-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.practice-actions button { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; font-weight: 600; }
+.practice-actions button small { font-weight: 400; color: var(--text-3); }
+.practice-actions .buy-ce { color: var(--up); }
+.practice-actions .buy-pe { color: var(--down); }
+.practice-pos { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.practice-warn { margin: 6px 0; padding-left: 0; list-style: none; color: var(--down); font-size: 12px; }
+.journal-table th { text-align: left; font-weight: 500; color: var(--text-3); padding: 2px 4px; }
+@media (max-width: 1100px) { .practice { grid-template-columns: minmax(0, 1fr); } }
