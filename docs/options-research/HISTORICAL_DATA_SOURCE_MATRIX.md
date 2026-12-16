@@ -90,11 +90,15 @@ Note: `DEVELOPMENT_STATUS.md` says Greeks were null in every chain seen before. 
 | Exchange holiday calendar | — | — | NOT AVAILABLE from Sahi |
 | Rate limits | — | candles 429 at ~1.5 req/s (observed); not documented | UNVERIFIED (observed only) |
 
-### Free external sources (candidates only — not used, not probed)
-| Source | Would give | Status |
+### Free external sources
+| Source | Gives | Status |
 | --- | --- | --- |
-| NSE F&O daily bhavcopy (archives) | EOD OHLC, settlement, OI for **all** NSE contracts incl. expired, many years | **UNVERIFIED.** Not probed in this phase. NSE sites block automated clients (seen with niftyindices.com), and terms of use must be checked first. EOD only, no 1m. |
-| BSE derivatives bhavcopy | same for SENSEX options | **UNVERIFIED**, same caveats |
+| NSE F&O daily bhavcopy | EOD OHLC, settlement, contracts/volume, OI for **all** NSE contracts incl. expired | **VERIFIED 2026-12-16** (plain curl, no cookies): old format `nsearchives.nseindia.com/content/historical/DERIVATIVES/YYYY/MON/foDDMONYYYYbhav.csv.zip` (2017 → mid-2024 used; untraded contracts show OPEN 0) and UDiFF `nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip` (index options `FinInstrmTp=IDO`). EOD only, no 1m. Terms of use not reviewed — keep request rates low. |
+| NSE daily index close (`content/indices/ind_close_all_DDMMYYYY.csv`) | daily OHLC of all NSE indices | **VERIFIED** from 2012-02-21 (404 before); index names change over time; matched Sahi closes exactly on 11 overlapping days |
+| BSE derivatives bhavcopy | same for SENSEX options | **UNVERIFIED** (not probed) |
+
+### Sahi daily index candles on exchange holidays (rule 8)
+**VERIFIED:** Sahi's 1d index candles include provider-filled exchange holidays: O=H=L=C = previous close, volume 0. That is 99 per index between 2016-12 and 2026-12 (e.g. 2018-02-13, 2018-10-02, 2021-11-05). They must be flagged or dropped before any daily indicator is computed.
 
 No external source may be used until it is probed, its terms checked, and its limits recorded here (rule 4).
 
