@@ -26,7 +26,8 @@ Each raw file records: source, base URL, path + query, request time, HTTP status
 | 2101941 | NIFTY | 2026-12-15 | PE 25,950 | 1d, oi=true | 200 | 24 rows, 2026-11-11 → 2026-12-15 |
 
 - **VERIFIED:** a contract that expired a few hours earlier still returns full 1m and 1d history with OI.
-- **UNVERIFIED (decisive, re-run needed):** whether candles are still returned **after the contract has dropped out of Sahi's scrip master** (next master: 06:00 IST, 2026-12-16). Re-run the same script after 06:00 IST. The 15-Dec contract IDs stay in the local `instruments` table because the import is upsert-only.
+- **VERIFIED (re-run 2026-12-16 ~10:27 IST):** #2101942 is **absent from Sahi's scrip master of 2026-12-16** (0 rows), and Sahi **still returns its candles**: 1m with OI (2,484 rows on the newest page, `has_more=true`), 1d from 2026-11-11. So expired contracts stay fetchable by ID, and the archive does not have to race the 06:00 delisting. It only has to **record contract IDs every day**. Raw response not stored (user asked for no storage).
+- **Data-quality finding:** the 1m response for the expired contract also contained rows dated **2026-12-16** (after its 15:30 expiry on 12-15), almost certainly provider-filled. Rows after a contract's expiry must be dropped or flagged.
 - **NOT AVAILABLE:** any contract that expired before 2026-12-15. The local table has never seen such a contract (the scrip master was first imported 2026-12-15 01:07 IST), and the IDs cannot be derived or guessed (rule: never invent IDs).
 
 ### Probe B — historical option OI on candles
