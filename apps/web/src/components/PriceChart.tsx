@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, createChart, createSeriesMarkers, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp } from 'lightweight-charts';
-import { CANDLE_SIZES, type Candle, type CandleSize, type LiveTick, type OrderBlockResponse } from '@flow/shared';
+import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp } from 'lightweight-charts';
+import { CANDLE_SIZES, type Candle, type CandleSize, type LevelsResponse, type LiveTick, type OrderBlockResponse } from '@flow/shared';
 import { ZonesPrimitive, type DrawZone } from '../lib/zonesPrimitive';
 import { CANDLE_MS, rangesFor, type Range } from '../lib/market';
 import { Panel, Segmented, Spinner } from './ui';
@@ -24,25 +24,28 @@ type Props = {
   onReload: () => void;
   /** Order blocks + breaks of structure from the server (closed candles only); null = not loaded. */
   structure?: OrderBlockResponse | null;
+  /** Support / resistance levels and level events (closed 5-minute candles); null = not loaded. */
+  levels?: LevelsResponse | null;
 };
 
 /** Chart overlay switches, remembered per browser. FVG / liquidity / sweeps join this list as they are built. */
-const OVERLAYS = { orderBlocks: 'Order blocks', broken: 'Broken zones', bos: 'BOS' } as const;
+const OVERLAYS = { orderBlocks: 'Order blocks', broken: 'Broken zones', bos: 'BOS', levels: 'S/R levels', signals: 'Signals' } as const;
 type OverlayKey = keyof typeof OVERLAYS;
-const DEFAULT_OVERLAYS: Record<OverlayKey, boolean> = { orderBlocks: true, broken: false, bos: true };
+const DEFAULT_OVERLAYS: Record<OverlayKey, boolean> = { orderBlocks: true, broken: false, bos: true, levels: true, signals: true };
 const loadOverlays = (): Record<OverlayKey, boolean> => {
   try { return { ...DEFAULT_OVERLAYS, ...JSON.parse(localStorage.getItem('flow.overlays') ?? '{}') }; } catch { return DEFAULT_OVERLAYS; }
 };
 
 const STATE_LABEL = { FRESH: 'Fresh', TESTED: 'Tested', BROKEN: 'Broken' } as const;
 
-export function PriceChart({ candles, size, range, loading, error, liveTick, onSize, onRange, onReload, structure }: Props) {
+export function PriceChart({ candles, size, range, loading, error, liveTick, onSize, onRange, onReload, structure, levels }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const price = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null);
   const zonesLayer = useRef<ZonesPrimitive | null>(null);
   const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const priceLines = useRef<IPriceLine[]>([]);
   const lastBar = useRef<{ time: number; open: number; high: number; low: number; close: number } | null>(null);
   const [overlays, setOverlays] = useState(loadOverlays);
   const toggle = (k: OverlayKey) => setOverlays(o => {
@@ -71,7 +74,7 @@ export function PriceChart({ candles, size, range, loading, error, liveTick, onS
     zonesLayer.current = new ZonesPrimitive();
     price.current.attachPrimitive(zonesLayer.current);
     markers.current = createSeriesMarkers(price.current, []);
-    return () => { c.remove(); chart.current = null; price.current = null; volume.current = null; zonesLayer.current = null; markers.current = null; };
+    return () => { c.remove(); chart.current = null; price.current = null; volume.current = null; zonesLayer.current = null; markers.current = null; priceLines.current = []; };
   }, []);
 
   // Order-block zones and BOS markers. Higher-timeframe zones get a thicker outline and their timeframe in the label.
@@ -92,11 +95,36 @@ export function PriceChart({ candles, size, range, loading, error, liveTick, onS
       }));
     zonesLayer.current.set(zones, barTimes);
     const first = barTimes[0] ?? 0;
-    markers.current.setMarkers(!overlays.bos || !structure ? [] : structure.breaks
+    const bos: SeriesMarker<Time>[] = !overlays.bos || !structure ? [] : structure.breaks
       .filter(b => toTime(b.time) >= first)
       .map(b => ({ time: toTime(b.time), position: b.side === 'BULLISH' ? 'aboveBar' as const : 'belowBar' as const,
-        color: b.side === 'BULLISH' ? up : down, shape: b.side === 'BULLISH' ? 'arrowUp' as const : 'arrowDown' as const, text: 'BOS' })));
-  }, [structure, candles, overlays]);
+        color: b.side === 'BULLISH' ? up : down, shape: b.side === 'BULLISH' ? 'arrowUp' as const : 'arrowDown' as const, text: 'BOS' }));
+    // Level events sit on the 5-minute candle that produced them; on other timeframes, on the bar containing that time.
+    const barAt = (t: number) => { let k = -1; for (let i = 0; i < candles.length && candles[i].timestamp <= t; i++) k = i; return k; };
+    const intraday = size === '1m' || size === '2m' || size === '3m' || size === '5m' || size === '15m'; // events are 5-minute; daily/hourly bars would pile them up
+    const sig: SeriesMarker<Time>[] = !overlays.signals || !levels || !intraday ? [] : levels.signals
+      .map(s => ({ s, k: barAt(s.candleTime) })).filter(x => x.k >= 0 && toTime(candles[x.k].timestamp) >= first)
+      .map(({ s, k }) => { const counted = s.inWindow && !s.overLimit; // only signals within the 09:30–11:00 window and the daily limit are drawn prominently
+        return { time: toTime(candles[k].timestamp), position: s.side === 'BULLISH' ? 'belowBar' as const : 'aboveBar' as const,
+          color: counted ? (s.side === 'BULLISH' ? up : down) : grey, shape: counted ? (s.side === 'BULLISH' ? 'arrowUp' as const : 'arrowDown' as const) : 'circle' as const,
+          size: counted ? 1.4 : 0.5, text: counted ? `${s.type === 'BREAKOUT' ? 'BRK' : 'REJ'} ${s.level} #${s.seq}` : '' }; });
+    markers.current.setMarkers([...bos, ...sig].sort((a, b) => (a.time as number) - (b.time as number)));
+  }, [structure, levels, candles, overlays, size]);
+
+  // Support / resistance as horizontal price lines (key levels solid, pivots and round numbers dotted).
+  useEffect(() => {
+    const series = price.current; if (!series) return;
+    for (const l of priceLines.current) series.removePriceLine(l);
+    priceLines.current = [];
+    if (!overlays.levels || !levels) return;
+    const last = candles.at(-1)?.close ?? null; const up = css('--up'), down = css('--down'), grey = css('--text-3');
+    const key = new Set(['PDH', 'PDL', 'ORH', 'ORL']);
+    priceLines.current = levels.levels.map(l => series.createPriceLine({
+      price: l.price / 100, title: l.kind, axisLabelVisible: key.has(l.kind),
+      color: l.kind === 'ROUND' || l.kind === 'P' || l.kind === 'PDC' ? grey : last != null && l.price > last ? down : up,
+      lineWidth: key.has(l.kind) ? 2 : 1, lineStyle: key.has(l.kind) ? LineStyle.Solid : LineStyle.Dotted
+    }));
+  }, [levels, candles, overlays]);
 
   useEffect(() => {
     if (!price.current || !volume.current || !chart.current) return;
@@ -132,6 +160,7 @@ export function PriceChart({ candles, size, range, loading, error, liveTick, onS
       {(Object.keys(OVERLAYS) as OverlayKey[]).map(k => <button key={k} type="button" className={`chip ${overlays[k] ? 'on' : ''}`} aria-pressed={overlays[k]} onClick={() => toggle(k)}>{OVERLAYS[k]}</button>)}
       {structure?.note && <span className="dim">{structure.note}</span>}
       {structure && !structure.note && <span className="dim">Zones: {structure.sizes.join(' · ')} · closed candles only</span>}
+      {levels && !levels.fresh && <span className="dim">Signals: history only (market closed / data not current)</span>}
     </div>
     <div className="chart-wrap">
       <div ref={host} className="chart" />

@@ -2,9 +2,13 @@ import type { DepthLevel, LiveTick, OrderFlowSnapshot, StreamMode } from '@flow/
 import { compactQty, inr, qty } from '../lib/format';
 import { Badge, Empty, Panel, Stat } from './ui';
 
+/** Index of the level with the largest quantity on a side (the biggest visible order), or −1. */
+const biggest = (levels: DepthLevel[]) => levels.reduce((k, l, i) => (k < 0 || l.qty > levels[k].qty ? i : k), -1);
+
 function Side({ levels, side, max }: { levels: DepthLevel[]; side: 'bid' | 'ask'; max: number }) {
+  const big = biggest(levels);
   return <div className={`ladder ladder-${side}`}>
-    {levels.map((l, i) => <div className="ladder-row" key={i} style={{ ['--w' as string]: `${max ? (l.qty / max) * 100 : 0}%` }}>
+    {levels.map((l, i) => <div className={`ladder-row${i === big && l.qty > 0 ? ' big' : ''}`} title={i === big ? 'Largest quantity on this side (broker snapshot)' : undefined} key={i} style={{ ['--w' as string]: `${max ? (l.qty / max) * 100 : 0}%` }}>
       <span className="o">{l.numOrders || ''}</span><span className="q">{qty(l.qty)}</span><span className="p">{inr(l.price)}</span>
     </div>)}
   </div>;
@@ -20,6 +24,10 @@ export function DepthPanel({ tick, mode, onDepthMode }: { tick: LiveTick | undef
       <div className="ladder-head"><span>Orders</span><span>Bid qty</span><span>Bid</span><span>Ask</span><span>Ask qty</span><span>Orders</span></div>
       <div className="ladder-grid"><Side levels={bids} side="bid" max={max} /><Side levels={asks} side="ask" max={max} /></div>
       <div className="ladder-foot"><span>{bids.length}/{asks.length} levels</span><span>Spread {inr(spread)}</span></div>
+      {(() => { const b = bids[biggest(bids)], a = asks[biggest(asks)]; if (!b || !a) return null;
+        const heavier = b.qty === a.qty ? 'balanced' : b.qty > a.qty ? 'bid side' : 'ask side';
+        return <div className="ladder-foot"><span>Biggest bid {qty(b.qty)} @ {inr(b.price)}</span><span>Biggest ask {qty(a.qty)} @ {inr(a.price)}</span><span>Larger: <b className={heavier === 'bid side' ? 'up' : heavier === 'ask side' ? 'down' : ''}>{heavier}</b></span></div>; })()}
+      <p className="fine">Visible levels only — orders can be withdrawn before they trade.</p>
     </> : <Empty action={mode !== 'DEPTH' ? <button onClick={onDepthMode}>Switch stream to DEPTH</button> : undefined}>
       {mode === 'DEPTH' ? 'Waiting for a depth tick…' : 'Depth needs the DEPTH stream mode.'}
     </Empty>}

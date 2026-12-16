@@ -467,3 +467,29 @@ tr.dim td { color: var(--text-3); }
 .ob-table { width: 100%; font-size: 11px; }
 .ob-table td, .ob-table th { padding: 4px 5px; }
 .ob-table td:last-child { white-space: normal; min-width: 64px; line-height: 1.25; }
+
+/* Order book: largest visible order per side */
+.ladder-row.big { outline: 1px solid var(--line); font-weight: 600; }
+.ladder-row.big .q::after { content: ' ●'; color: var(--text-3); }
+
+/* Levels & signals panel */
+.lv-near { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.lv-near-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.lv-near-item small { color: var(--text-3); }
+.lv-near-item b { font-family: var(--font-mono); }
+.lv-near-item span { font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+.lv-near-item.up b { color: var(--up); }
+.lv-near-item.down b { color: var(--down); }
+.lv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lv-table td { padding: 2px 4px; border-bottom: 1px solid var(--grid); }
+.lv-table td.num { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
+.lv-table tr.res td:first-child { color: var(--down); }
+.lv-table tr.sup td:first-child { color: var(--up); }
+.lv-sub { margin: 10px 0 4px; font-size: 12px; }
+.sig-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; max-height: 220px; overflow-y: auto; }
+.sig { display: grid; grid-template-columns: 44px 78px minmax(0, 1fr); gap: 6px; align-items: baseline; }
+.sig .sig-status { grid-column: 2 / -1; font-size: 11px; color: var(--text-3); }
+.sig.up .sig-side { color: var(--up); font-weight: 600; }
+.sig.down .sig-side { color: var(--down); font-weight: 600; }
+.sig.dim { opacity: 0.55; }
+.sig-time { font-family: var(--font-mono); }

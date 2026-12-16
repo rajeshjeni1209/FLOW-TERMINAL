@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { isTickStale, type Candle, type CandleSize, type InstrumentSummary, type MarketQuote, type OrderBlockResponse, type StreamMode } from '@flow/shared';
+import { isTickStale, type Candle, type CandleSize, type InstrumentSummary, type LevelsResponse, type MarketQuote, type OrderBlockResponse, type StreamMode } from '@flow/shared';
 import { api, isAbort } from './lib/api';
 import { candleQuery, rangesFor, type Range } from './lib/market';
 import { istDateTime } from './lib/format';
@@ -18,6 +18,7 @@ import { PaperView } from './components/PaperView';
 import { MarketFlowView } from './components/MarketFlowView';
 import { HeatmapView } from './components/HeatmapView';
 import { OrderBlockPanel } from './components/OrderBlockPanel';
+import { LevelsPanel } from './components/LevelsPanel';
 import { Empty } from './components/ui';
 
 type Health = { credentialsConfigured: boolean; scripMasterImportedAt: number | null };
@@ -138,6 +139,24 @@ export default function App() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [selected?.id, size, view, reloadKey]);
 
+  // Support / resistance levels and level events (closed 5-minute candles), refreshed each minute on the Chart view.
+  const [levels, setLevels] = useState<LevelsResponse | null>(null);
+  const [levelsError, setLevelsError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selected || view !== 'Chart') return;
+    const controller = new AbortController();
+    setLevels(null);
+    const load = () => api<LevelsResponse>(`/api/analysis/levels?instrument_id=${selected.id}`, { signal: controller.signal })
+      .then(r => { setLevels(r); setLevelsError(null); })
+      .catch(e => { if (!isAbort(e)) setLevelsError((e as Error).message); });
+    void load();
+    const timer = window.setInterval(load, 60_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [selected?.id, view, reloadKey]);
+
+  // The Chart view shows the order book, so it switches the stream to DEPTH when an instrument is opened there.
+  useEffect(() => { if (view === 'Chart' && selected) setMode(m => (m === 'DEPTH' ? m : 'DEPTH')); }, [view, selected?.id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey) return;
@@ -194,8 +213,9 @@ export default function App() {
             <InstrumentHeader instrument={selected} tick={tick} stale={stale} mode={mode} onMode={setMode} />
             {view === 'Chart' && <div className="terminal-grid">
               <PriceChart candles={candles} size={size} range={effectiveRange} loading={candleState.loading} error={candleState.error} liveTick={tick}
-                onSize={setSize} onRange={setRange} onReload={() => setReloadKey(k => k + 1)} structure={structure} />
+                onSize={setSize} onRange={setRange} onReload={() => setReloadKey(k => k + 1)} structure={structure} levels={levels} />
               <div className="side-col">
+                <LevelsPanel levels={levels} lastPrice={tick?.lastTradePricePaise ?? candles.at(-1)?.close ?? null} error={levelsError} />
                 <OrderBlockPanel structure={structure} lastPrice={tick?.lastTradePricePaise ?? candles.at(-1)?.close ?? null} error={structureError} />
                 <DepthPanel tick={tick} mode={mode} onDepthMode={() => setMode('DEPTH')} />
                 <OrderFlowPanel snapshot={gateway.orderFlow.get(selected.id)} mode={mode} />
