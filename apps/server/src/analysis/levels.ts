@@ -82,3 +82,74 @@ export function nearestLevels(levels: PriceLevel[], price: number): { support: P
   const below = levels.filter(l => l.price < price), above = levels.filter(l => l.price > price);
   return { support: below.at(-1) ?? null, resistance: above[0] ?? null };
 }
+
+export interface SwingPoint { price: number; time: number; side: 'HIGH' | 'LOW'; daily: boolean }
+
+/**
+ * Swing highs / lows (fractals): a bar whose high (low) is the highest (lowest) of the `k` bars on each side.
+ * A swing at bar i is only known once bar i + k has closed, so callers must pass bars that are all closed before the
+ * moment the levels are used (no look-ahead). Equal highs keep the first bar only.
+ */
+export function swingPoints(bars: LevelBar[], k: number, daily = false): SwingPoint[] {
+  const out: SwingPoint[] = [];
+  for (let i = k; i < bars.length - k; i++) {
+    const b = bars[i]; let hi = true, lo = true;
+    for (let j = i - k; j <= i + k && (hi || lo); j++) {
+      if (j === i) continue;
+      const o = bars[j];
+      if (j < i ? o.high >= b.high : o.high > b.high) hi = false;
+      if (j < i ? o.low <= b.low : o.low < b.low) lo = false;
+    }
+    if (hi) out.push({ price: b.high, time: b.timestamp, side: 'HIGH', daily });
+    if (lo) out.push({ price: b.low, time: b.timestamp, side: 'LOW', daily });
+  }
+  return out;
+}
+
+/**
+ * Price-action support / resistance zones: swing points whose prices lie within `tolerance` (paise) of each other are
+ * merged into one zone (low…high of the swings, price = their average). Strength = touches + 2 per daily swing
+ * + 1 when the zone was both a swing high and a swing low (role reversal). A zone needs at least 2 touches or a daily
+ * swing. Keeps the `perSide` STRONGEST zones below and above `reference` within `maxDistance` (paise; ties → nearer).
+ */
+export function swingZones(points: SwingPoint[], reference: number, tolerance: number, perSide = 4, maxDistance = Infinity): PriceLevel[] {
+  const sorted = [...points].sort((a, b) => a.price - b.price);
+  const groups: SwingPoint[][] = [];
+  for (const p of sorted) {
+    const g = groups.at(-1);
+    if (g && p.price - g[0].price <= 2 * tolerance) g.push(p); else groups.push([p]);
+  }
+  const zones: PriceLevel[] = [];
+  for (const g of groups) {
+    const highs = g.filter(p => p.side === 'HIGH').length, lows = g.length - highs, daily = g.some(p => p.daily);
+    if (g.length < 2 && !daily) continue;
+    const price = Math.round(g.reduce((s, p) => s + p.price, 0) / g.length);
+    const strength = g.length + 2 * g.filter(p => p.daily).length + (highs && lows ? 1 : 0);
+    const zone = { low: g[0].price, high: g.at(-1)!.price, touches: g.length, swingHighs: highs, swingLows: lows, daily, lastTouch: Math.max(...g.map(p => p.time)), strength };
+    zones.push({ kind: 'ZONE', label: `S/R zone · ${g.length} touch${g.length > 1 ? 'es' : ''}${daily ? ' · daily' : ''}${highs && lows ? ' · flip' : ''}`, price, zone });
+  }
+  const rank = (a: PriceLevel, b: PriceLevel) => b.zone!.strength - a.zone!.strength || Math.abs(a.price - reference) - Math.abs(b.price - reference);
+  const near = zones.filter(z => Math.abs(z.price - reference) <= maxDistance);
+  const below = near.filter(z => z.price <= reference).sort(rank).slice(0, perSide);
+  const above = near.filter(z => z.price > reference).sort(rank).slice(0, perSide);
+  return [...below, ...above].sort((a, b) => a.price - b.price);
+}
+
+/** Zone tolerance: a tenth of the median daily range (min 0.05 % of the reference), so it scales with any instrument. */
+export function zoneTolerance(daily: LevelBar[], reference: number): number {
+  const ranges = daily.slice(-20).map(d => d.high - d.low).filter(r => r > 0).sort((a, b) => a - b);
+  const median = ranges.length ? ranges[Math.floor(ranges.length / 2)] : 0;
+  return Math.max(Math.round(median / 10), Math.round(reference * 0.0005));
+}
+
+/**
+ * Zones known at the open of `tradeDate`: swings on 15-minute candles of earlier sessions (k = 5, i.e. the extreme of
+ * 2¾ hours) and on daily candles before that day (k = 2), within 3 median daily ranges of the reference. Today's candles are never used, so the zones and the events on them have no look-ahead.
+ */
+export function sessionZones(bars15: LevelBar[], daily: LevelBar[], tradeDate: string, reference: number, istDay: (ms: number) => string): PriceLevel[] {
+  const intraday = bars15.filter(b => istDay(b.timestamp) < tradeDate);
+  const days = daily.filter(d => istDay(d.timestamp) < tradeDate);
+  const points = [...swingPoints(intraday, 5), ...swingPoints(days, 2, true)];
+  const tol = zoneTolerance(days, reference);
+  return swingZones(points, reference, tol, 4, tol * 30);
+}

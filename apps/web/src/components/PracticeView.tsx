@@ -3,6 +3,7 @@ import { CandlestickSeries, ColorType, LineStyle, createChart, createSeriesMarke
 import { minuteLabel, type InstrumentSummary, type PracticeContract, type PracticeDay, type PracticeRange, type PracticeSummary, type PracticeTrade } from '@flow/shared';
 import { api, isAbort } from '../lib/api';
 import { inr, instrumentLabel, signedInr } from '../lib/format';
+import { levelLine, levelName } from '../lib/levels';
 import { Badge, Empty, Panel, Segmented, Spinner, Stat } from './ui';
 
 const IST_OFFSET_S = 19_800;
@@ -128,9 +129,8 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
         shape: counted ? (x.side === 'BULLISH' ? 'arrowUp' as const : 'arrowDown' as const) : 'circle' as const, size: counted ? 1.4 : 0.5, text: counted ? `${x.type === 'BREAKOUT' ? 'BRK' : 'REJ'} ${x.level} #${x.seq}` : '' };
     }));
     for (const l of lines.current) s.removePriceLine(l);
-    const spot = spotAt ?? day.spot[0][1]; const key = new Set(['PDH', 'PDL', 'ORH', 'ORL']);
-    lines.current = day.levels.filter(l => (l.kind !== 'ORH' && l.kind !== 'ORL') || clock >= 569).map(l => s.createPriceLine({ price: l.price / 100, title: l.kind,
-      color: l.kind === 'ROUND' || l.kind === 'P' || l.kind === 'PDC' ? grey : l.price > spot ? down : up, lineWidth: key.has(l.kind) ? 2 : 1, lineStyle: key.has(l.kind) ? LineStyle.Solid : LineStyle.Dotted, axisLabelVisible: key.has(l.kind) }));
+    const spot = spotAt ?? day.spot[0][1];
+    lines.current = day.levels.filter(l => (l.kind !== 'ORH' && l.kind !== 'ORL') || clock >= 569).map(l => s.createPriceLine(levelLine(l, spot)));
   }, [day, clock, spotAt, instrument != null]);
   useEffect(() => { if (day) chart.current?.timeScale().fitContent(); }, [day]);
 
@@ -191,7 +191,7 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
       <Panel title="Levels now">
         {!day ? <Empty>Load a day.</Empty> : <ul className="sig-list">
           {day.levels.filter(l => (l.kind !== 'ORH' && l.kind !== 'ORL') || clock >= 569).sort((a, b) => b.price - a.price).map(l =>
-            <li key={`${l.kind}${l.price}`} className={`sig ${spotAt != null && l.price > spotAt ? 'down' : 'up'}`}><span className="sig-time">{l.kind}</span><span>{inr(l.price)}</span><span className="dim">{spotAt != null ? signedInr(l.price - spotAt) : ''}</span></li>)}
+            <li key={`${l.kind}${l.price}`} className={`sig ${spotAt != null && l.price > spotAt ? 'down' : 'up'}`}><span className="sig-time" title={l.label}>{levelName(l, spotAt)}</span><span>{inr(l.price)}</span><span className="dim">{spotAt != null ? signedInr(l.price - spotAt) : ''}</span></li>)}
         </ul>}
       </Panel>
     </div>

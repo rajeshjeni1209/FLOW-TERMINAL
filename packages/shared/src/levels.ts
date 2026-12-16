@@ -3,9 +3,21 @@
  * Prices in paise. Levels are known at the open (opening range: from 09:30); events use CLOSED 5-minute candles only.
  */
 
-export type LevelKind = 'PDH' | 'PDL' | 'PDC' | 'ORH' | 'ORL' | 'P' | 'R1' | 'S1' | 'R2' | 'S2' | 'ROUND';
+export type LevelKind = 'PDH' | 'PDL' | 'PDC' | 'ORH' | 'ORL' | 'P' | 'R1' | 'S1' | 'R2' | 'S2' | 'ROUND' | 'ZONE';
 
-export interface PriceLevel { kind: LevelKind; label: string; price: number }
+/** A price-action support/resistance zone: swing highs/lows of earlier sessions that cluster at one price. */
+export interface SwingZone {
+  low: number; high: number;
+  /** Swing highs + swing lows inside the zone (a level that was both is a role-reversal level). */
+  touches: number; swingHighs: number; swingLows: number;
+  /** Includes a daily swing (higher-timeframe level). */
+  daily: boolean;
+  /** Open time of the most recent candle that made a swing here. */
+  lastTouch: number;
+  strength: number;
+}
+
+export interface PriceLevel { kind: LevelKind; label: string; price: number; zone?: SwingZone }
 
 export interface LevelSignal {
   /** Open time of the 5-minute candle that produced the event. */

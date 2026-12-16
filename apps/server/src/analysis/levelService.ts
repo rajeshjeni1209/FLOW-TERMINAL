@@ -1,7 +1,7 @@
 import { istDayKey, isRegularSession, type LevelBar, type LevelsResponse } from '@flow/shared';
 import type { SahiRestMarketDataProvider } from '../infrastructure/SahiRestMarketDataProvider.js';
 import { optionUniverse, underlyingSymbol } from '../strategy/options.js';
-import { dropFilledDays, levelSignals, openingRange, sessionLevels } from './levels.js';
+import { dropFilledDays, levelSignals, openingRange, sessionLevels, sessionZones } from './levels.js';
 
 const CACHE_MS = 30_000;
 const DAY = 86_400_000, FIVE_MIN = 300_000;
@@ -27,7 +27,7 @@ export class LevelService {
       .filter(b => b.timestamp + FIVE_MIN <= now);
     const tradeDate = intraday.length ? istDayKey(intraday.at(-1)!.timestamp) : null;
     const today = tradeDate ? intraday.filter(b => istDayKey(b.timestamp) === tradeDate) : [];
-    const daily = dropFilledDays(toBars((await this.rest.getCandles(instrumentId, '1d', now - 25 * DAY, now, false, false)).candles));
+    const daily = dropFilledDays(toBars((await this.rest.getCandles(instrumentId, '1d', now - 180 * DAY, now, false, false)).candles));
     const prev = tradeDate ? daily.filter(d => istDayKey(d.timestamp) < tradeDate).at(-1) : undefined;
     if (!tradeDate) warnings.push('No closed 5-minute candles in the last 7 days.');
     if (!prev) warnings.push('Previous session not found in the daily candles — no levels.');
@@ -35,7 +35,15 @@ export class LevelService {
     const opening = openingRange(today);
     if (tradeDate && !opening) warnings.push('Opening range forms at 09:30 (needs the 09:15, 09:20 and 09:25 candles).');
     const span = today.length ? { low: Math.min(...today.map(b => b.low)), high: Math.max(...today.map(b => b.high)) } : prev ? { low: prev.low, high: prev.high } : { low: 0, high: 0 };
-    const levels = prev ? sessionLevels(prev, opening, roundStep, span) : [];
+    // Price-action zones from swings of earlier sessions (15-minute, last ~30 days) and daily swings (~6 months).
+    let zones: LevelsResponse['levels'] = [];
+    if (prev && tradeDate) {
+      const r15 = await this.rest.getCandles(instrumentId, '15m', now - 30 * DAY, now, false, false);
+      if (r15.hasMore) warnings.push('15-minute history was truncated by the provider; zones use the part returned.');
+      zones = sessionZones(toBars(r15.candles), daily, tradeDate, prev.close, istDayKey);
+      if (!zones.length) warnings.push('No swing support/resistance zone found in the earlier sessions.');
+    }
+    const levels = prev ? [...sessionLevels(prev, opening, roundStep, span), ...zones].sort((a, b) => a.price - b.price) : [];
     const signals = levels.length ? levelSignals(today, levels, WINDOW) : [];
     const lastClosed = today.length ? today.at(-1)!.timestamp + FIVE_MIN : null;
     const fresh = tradeDate === istDayKey(now) && isRegularSession(now) && lastClosed != null && now - lastClosed <= FIVE_MIN + 2 * 60_000;

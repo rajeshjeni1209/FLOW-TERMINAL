@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time, type UTCTimestamp } from 'lightweight-charts';
 import { CANDLE_SIZES, type Candle, type CandleSize, type LevelsResponse, type LiveTick, type OrderBlockResponse } from '@flow/shared';
+import { levelLine } from '../lib/levels';
 import { ZonesPrimitive, type DrawZone } from '../lib/zonesPrimitive';
 import { CANDLE_MS, rangesFor, type Range } from '../lib/market';
 import { Panel, Segmented, Spinner } from './ui';
@@ -93,6 +94,11 @@ export function PriceChart({ candles, size, range, loading, error, liveTick, onS
         lineWidth: z.size === '1h' ? 2 : z.size === '15m' ? 1.5 : 1,
         label: `OB ${z.size} ${z.side === 'BULLISH' ? '▲' : '▼'} ${STATE_LABEL[z.state]}`
       }));
+    // Price-action S/R zones (swing clusters) as light bands from their latest swing to the right edge.
+    const last = candles.at(-1)?.close ?? null;
+    if (overlays.levels && levels) for (const l of levels.levels) if (l.kind === 'ZONE' && l.zone && l.zone.high > l.zone.low)
+      zones.push({ from: toTime(l.zone.lastTouch), to: null, top: l.zone.high / 100, bottom: l.zone.low / 100, color: last != null && l.price > last ? down : up,
+        fillAlpha: l.zone.strength >= 5 ? 0.12 : 0.07, dashed: false, lineWidth: 0.5, label: '' });
     zonesLayer.current.set(zones, barTimes);
     const first = barTimes[0] ?? 0;
     const bos: SeriesMarker<Time>[] = !overlays.bos || !structure ? [] : structure.breaks
@@ -111,19 +117,14 @@ export function PriceChart({ candles, size, range, loading, error, liveTick, onS
     markers.current.setMarkers([...bos, ...sig].sort((a, b) => (a.time as number) - (b.time as number)));
   }, [structure, levels, candles, overlays, size]);
 
-  // Support / resistance as horizontal price lines (key levels solid, pivots and round numbers dotted).
+  // Support / resistance as horizontal price lines (swing zones solid, previous-day / opening range dashed, the rest dotted).
   useEffect(() => {
     const series = price.current; if (!series) return;
     for (const l of priceLines.current) series.removePriceLine(l);
     priceLines.current = [];
     if (!overlays.levels || !levels) return;
-    const last = candles.at(-1)?.close ?? null; const up = css('--up'), down = css('--down'), grey = css('--text-3');
-    const key = new Set(['PDH', 'PDL', 'ORH', 'ORL']);
-    priceLines.current = levels.levels.map(l => series.createPriceLine({
-      price: l.price / 100, title: l.kind, axisLabelVisible: key.has(l.kind),
-      color: l.kind === 'ROUND' || l.kind === 'P' || l.kind === 'PDC' ? grey : last != null && l.price > last ? down : up,
-      lineWidth: key.has(l.kind) ? 2 : 1, lineStyle: key.has(l.kind) ? LineStyle.Solid : LineStyle.Dotted
-    }));
+    const last = candles.at(-1)?.close ?? null;
+    priceLines.current = levels.levels.map(l => series.createPriceLine(levelLine(l, last)));
   }, [levels, candles, overlays]);
 
   useEffect(() => {

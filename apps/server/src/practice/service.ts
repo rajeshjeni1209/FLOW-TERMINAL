@@ -3,7 +3,7 @@ import { sqliteDb } from '../db/database.js';
 import type { SahiRestMarketDataProvider } from '../infrastructure/SahiRestMarketDataProvider.js';
 import { CHARGE_PRESETS, orderCharges } from '../backtest/charges.js';
 import { optionUniverse, underlyingSymbol } from '../strategy/options.js';
-import { dropFilledDays, levelSignals, openingRange, sessionLevels } from '../analysis/levels.js';
+import { dropFilledDays, levelSignals, openingRange, sessionLevels, sessionZones } from '../analysis/levels.js';
 import { DatasetStore } from './dataset.js';
 import { fiveMinuteBars, practiceFill, practiceFlags, strikeStep } from './practice.js';
 
@@ -73,11 +73,17 @@ export class PracticeService {
     }
     contracts = contracts.filter(c => c.bars.length).sort((a, b) => a.strike - b.strike || a.type.localeCompare(b.type));
     // Levels: previous session from Sahi daily candles (holiday-filled days dropped), opening range and events from the day's 5m bars.
-    const daily = dropFilledDays(toBars((await this.rest.getCandles(instrumentId, '1d', start - 25 * DAY, start - 1, false, false)).candles));
+    const daily = dropFilledDays(toBars((await this.rest.getCandles(instrumentId, '1d', start - 180 * DAY, start - 1, false, false)).candles));
     const prev = daily.filter(d => istDayKey(d.timestamp) < date).at(-1);
     const bars5 = fiveMinuteBars(spot, start);
     const step = strikeStep(contracts.map(c => c.strike));
-    const levels = prev ? sessionLevels(prev, openingRange(bars5), step ? step * 10 : null, { low: Math.min(...spot.map(s => s[1])), high: Math.max(...spot.map(s => s[1])) }) : [];
+    let levels = prev ? sessionLevels(prev, openingRange(bars5), step ? step * 10 : null, { low: Math.min(...spot.map(s => s[1])), high: Math.max(...spot.map(s => s[1])) }) : [];
+    if (prev) {
+      // Swing zones from sessions BEFORE this date only (Sahi 15m exists from ~Aug 2024; earlier days get daily swings only).
+      const r15 = toBars((await this.rest.getCandles(instrumentId, '15m', start - 30 * DAY, start - 1, false, false).catch(() => ({ candles: [] as unknown[] }))).candles);
+      if (!r15.length) warnings.push('No 15-minute history before this date at Sahi: zones come from daily swings only.');
+      levels = [...levels, ...sessionZones(r15, daily, date, prev.close, istDayKey)].sort((a, b) => a.price - b.price);
+    }
     if (!prev) warnings.push('Previous session not found — no support/resistance levels.');
     const lotSize = optionUniverse(symbol).map(c => c.lotSize).find((l): l is number => !!l) ?? null;
     if (lotSize) warnings.push(`Lot size ${lotSize} = today's scrip-master lot (historical lot sizes differed).`);
