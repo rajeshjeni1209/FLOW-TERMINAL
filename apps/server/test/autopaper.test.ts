@@ -105,5 +105,17 @@ describe('auto paper engine (paper fills only)', () => {
     const { engine } = harness();
     await expect(engine.updateSettings({ windowStart: '11:00', windowEnd: '10:00' })).rejects.toThrow(/windowStart/);
     await expect(engine.updateSettings({ lots: 0 })).rejects.toThrow(/lots/);
+    await expect(engine.updateSettings({ dayOverride: { date: '2026-01-12', windowEnd: '15:30', maxTradesPerDay: 5 } })).rejects.toThrow(/dayOverride/);
+    await expect(engine.updateSettings({ dayOverride: { date: '2026-01-12', windowEnd: '15:00', maxTradesPerDay: 5 } })).resolves.toMatchObject({ dayOverride: { windowEnd: '15:00' } });
+  });
+});
+
+describe('one-day override', () => {
+  it('changes the entry window and trade limit on its date only', async () => {
+    const { effective } = await import('../src/autopaper/engine.js');
+    const base = { enabled: true, underlyings: [1], lots: 1, maxTradesPerDay: 2, maxDailyLoss: 3000, stopAfterLosses: 2, slippagePct: 0.5,
+      windowStart: '09:30', windowEnd: '11:00', exitTime: '15:15', dayOverride: { date: '2026-01-12', windowEnd: '15:00', maxTradesPerDay: 5 } };
+    expect(effective(base, at('2026-01-12', '12:00'))).toMatchObject({ windowEnd: '15:00', maxTradesPerDay: 5 });
+    expect(effective(base, at('2026-01-13', '10:00'))).toMatchObject({ windowEnd: '11:00', maxTradesPerDay: 2 });
   });
 });

@@ -20,6 +20,8 @@ export interface AutoPaperSettings {
   windowEnd: string;
   /** Time exit, IST "HH:MM". */
   exitTime: string;
+  /** One-day override (e.g. "full day today"): applies only on `date`, then the normal settings return by themselves. */
+  dayOverride: { date: string; windowEnd: string; maxTradesPerDay: number } | null;
 }
 
 /** A support / resistance band known at the open (paise). */

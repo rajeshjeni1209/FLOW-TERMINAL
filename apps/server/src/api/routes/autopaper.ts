@@ -6,7 +6,7 @@ export const autoPaperRoutes: RouteModule = (app, { autoPaper }) => {
   app.get('/api/autopaper', async () => autoPaper.status());
 
   app.put<{ Body: Partial<AutoPaperSettings> }>('/api/autopaper/settings', async (request) => {
-    const allowed = ['enabled', 'underlyings', 'lots', 'maxTradesPerDay', 'maxDailyLoss', 'stopAfterLosses', 'slippagePct', 'windowStart', 'windowEnd', 'exitTime'];
+    const allowed = ['enabled', 'underlyings', 'lots', 'maxTradesPerDay', 'maxDailyLoss', 'stopAfterLosses', 'slippagePct', 'windowStart', 'windowEnd', 'exitTime', 'dayOverride'];
     const body = request.body ?? {};
     const unknown = Object.keys(body).filter(k => !allowed.includes(k));
     if (unknown.length) throw new HttpError(400, `Unknown setting(s): ${unknown.join(', ')}`);

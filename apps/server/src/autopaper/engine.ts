@@ -64,11 +64,14 @@ export class AutoPaperEngine {
     if (!(next.maxDailyLoss > 0)) errors.push('maxDailyLoss must be > 0');
     if (!(next.slippagePct >= 0 && next.slippagePct <= 5)) errors.push('slippagePct must be 0–5');
     for (const k of ['windowStart', 'windowEnd', 'exitTime'] as const) if (!HHMM.test(next[k])) errors.push(`${k} must be HH:MM`);
+    const o = next.dayOverride;
+    if (o != null && (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.date)) || !HHMM.test(String(o.windowEnd)) || !Number.isInteger(o.maxTradesPerDay) || o.maxTradesPerDay < 1 || o.maxTradesPerDay > 10
+      || !(hhmm(next.windowStart) < hhmm(o.windowEnd) && hhmm(o.windowEnd) < hhmm(next.exitTime)))) errors.push('dayOverride needs date YYYY-MM-DD, windowEnd between windowStart and exitTime, maxTradesPerDay 1–10');
     if (!errors.length && !(hhmm(next.windowStart) < hhmm(next.windowEnd) && hhmm(next.windowEnd) < hhmm(next.exitTime) && hhmm(next.exitTime) <= hhmm('15:25'))) errors.push('need windowStart < windowEnd < exitTime ≤ 15:25');
     if (errors.length) throw new Error(errors.join('; '));
     next.underlyings = [...new Set(next.underlyings)];
     this.repo.saveSettings(next);
-    this.repo.event(now, istDayKey(now), null, 'SETTINGS', `Settings saved: ${next.enabled ? 'ON' : 'OFF'}, ${next.underlyings.map(id => this.deps.name(id)).join(', ') || 'no instrument'}, ${next.lots} lot(s), ${next.maxTradesPerDay}/day, daily loss ₹${next.maxDailyLoss}`);
+    this.repo.event(now, istDayKey(now), null, 'SETTINGS', `Settings saved: ${next.enabled ? 'ON' : 'OFF'}${o ? ` — ${o.date} only: entries until ${o.windowEnd}, max ${o.maxTradesPerDay} trades` : ''}, ${next.underlyings.map(id => this.deps.name(id)).join(', ') || 'no instrument'}, ${next.lots} lot(s), ${next.maxTradesPerDay}/day, daily loss ₹${next.maxDailyLoss}`);
     if (next.enabled && next.underlyings.length) await this.deps.pin(next.underlyings).catch(() => undefined);
     return next;
   }
@@ -78,7 +81,7 @@ export class AutoPaperEngine {
     if (this.busy) return;
     this.busy = true;
     try {
-      const s = this.repo.settings(), today = istDayKey(now);
+      const s = effective(this.repo.settings(), now), today = istDayKey(now);
       for (const t of this.repo.openTrades()) if (t.tradeDate < today) await this.closeFromHistory(t, s, now);
       if (!isRegularSession(now)) return;
       if (s.enabled && s.underlyings.length && !this.repo.ranOn(today)) this.repo.event(now, today, null, 'RUNNING', `Engine running (PAPER) on ${s.underlyings.map(id => this.deps.name(id)).join(', ')}`);
@@ -222,7 +225,7 @@ export class AutoPaperEngine {
   }
 
   status(now = Date.now()): AutoPaperStatus {
-    const s = this.repo.settings(), today = istDayKey(now), session = isRegularSession(now);
+    const s = effective(this.repo.settings(), now), today = istDayKey(now), session = isRegularSession(now);
     const closedToday = this.repo.tradesOn(today).filter(t => t.status === 'CLOSED');
     const summary = this.summary();
     const gates = evaluateGates(null, { tradingDays: summary.paperDays, expectancy: summary.expectancy });
@@ -230,7 +233,7 @@ export class AutoPaperEngine {
     gates.checks = gates.checks.map((c, i) => i < 4 ? { ...c, ok: false, detail: i === 0 ? study : 'Not met (see above)' } : c);
     gates.open = false;
     return {
-      mode: 'PAPER', realOrders: false, settings: s, session, running: s.enabled && session && s.underlyings.length > 0,
+      mode: 'PAPER', realOrders: false, settings: this.repo.settings(), session, running: s.enabled && session && s.underlyings.length > 0,
       today: { date: today, trades: this.repo.tradesOn(today).length, net: closedToday.reduce((a, t) => a + (t.net ?? 0), 0), lossStreak: lossStreak(closedToday), blocked: this.blocked(s, today) },
       underlyings: s.underlyings.map(id => {
         const c = this.ctx.get(id), t = this.deps.tick(id);
@@ -248,6 +251,12 @@ export class AutoPaperEngine {
 
   trades(limit = 200): AutoPaperTrade[] { return this.repo.recent(limit); }
   events(date: string) { return this.repo.events(date); }
+}
+
+/** Settings in force at `now`: a one-day override replaces the entry window end and the trade limit on its date only. */
+export function effective(s: AutoPaperSettings, now: number): AutoPaperSettings {
+  const o = s.dayOverride;
+  return o && o.date === istDayKey(now) ? { ...s, windowEnd: o.windowEnd, maxTradesPerDay: o.maxTradesPerDay } : s;
 }
 
 /** Losing trades in a row at the end of the list (net ≤ 0 counts as a loss). */

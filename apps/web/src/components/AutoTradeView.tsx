@@ -51,12 +51,16 @@ export function AutoTradeView({ instrument, notify }: Props) {
   const s = status.settings, sum = status.summary;
   const canAdd = instrument && !s.underlyings.includes(instrument.id);
   const dirty = JSON.stringify(draft) !== JSON.stringify(s);
+  const override = s.dayOverride?.date === status.today.date ? s.dayOverride : null;
 
   return <div className="autotrade">
     <Panel title="Auto trade" className="at-head"
       badge={<><Badge kind="info" title="Paper fills only">PAPER</Badge><Badge kind="neutral" title="This feature has no order path">Real orders: disabled</Badge>
+        {override && <Badge kind="warn" title="Back to the normal settings tomorrow by itself">Today only: entries till {override.windowEnd}, max {override.maxTradesPerDay}</Badge>}
         {status.running ? <Badge kind="up">Running</Badge> : s.enabled ? <Badge kind="warn">{status.session ? 'No instrument' : 'Market closed'}</Badge> : <Badge kind="neutral">Off</Badge>}</>}
-      actions={<button className={`at-toggle ${s.enabled ? 'on' : ''}`} disabled={saving} onClick={() => void save({ enabled: !s.enabled })}>{s.enabled ? 'Stop engine' : 'Start engine'}</button>}>
+      actions={<><button disabled={saving} title="Applies to today only; tomorrow the normal window returns by itself"
+        onClick={() => void save({ dayOverride: override ? null : { date: status.today.date, windowEnd: '15:00', maxTradesPerDay: 5 } })}>{override ? 'Normal window today' : 'Full day today'}</button>
+        <button className={`at-toggle ${s.enabled ? 'on' : ''}`} disabled={saving} onClick={() => void save({ enabled: !s.enabled })}>{s.enabled ? 'Stop engine' : 'Start engine'}</button></>}>
       <p className="dim at-lead">The server watches your instruments and trades your support / resistance setup by itself on <b>paper</b> — you do not need to click anything. Every decision is logged below.</p>
       <div className="at-instruments">
         {s.underlyings.length ? s.underlyings.map(id => {

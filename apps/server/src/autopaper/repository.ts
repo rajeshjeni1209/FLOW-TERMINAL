@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS idx_autopaper_events_day ON autopaper_events(trade_da
 
 export const DEFAULT_SETTINGS: AutoPaperSettings = {
   enabled: false, underlyings: [], lots: 1, maxTradesPerDay: 2, maxDailyLoss: 3000, stopAfterLosses: 2,
-  slippagePct: 0.5, windowStart: '09:30', windowEnd: '11:00', exitTime: '15:15'
+  slippagePct: 0.5, windowStart: '09:30', windowEnd: '11:00', exitTime: '15:15', dayOverride: null
 };
 
 type TradeRow = Record<string, unknown>;
