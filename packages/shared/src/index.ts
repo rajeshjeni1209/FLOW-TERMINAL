@@ -184,3 +184,4 @@ export * from './structure.js';
 export * from './levels.js';
 export * from './practice.js';
 export * from './candleflow.js';
+export * from './autopaper.js';

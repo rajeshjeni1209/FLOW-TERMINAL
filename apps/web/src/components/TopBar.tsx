@@ -4,22 +4,22 @@ import type { ServerLink } from '../hooks/useGateway';
 import { istTime } from '../lib/format';
 import { marketSession } from '../lib/market';
 
-export const VIEWS = ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Live Paper', 'Replay Practice'] as const;
+export const VIEWS = ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Auto Trade', 'Live Paper', 'Replay Practice'] as const;
 export type View = typeof VIEWS[number];
 
 /** Small glyph per tab (text, no icon font). */
-const GLYPH: Record<View, string> = { 'Market Flow': '≋', Chart: '◩', 'Order Flow': '⇅', Heatmap: '▦', Options: '⊞', Strategy: '◇', 'Live Paper': '●', 'Replay Practice': '↺' };
+const GLYPH: Record<View, string> = { 'Market Flow': '≋', Chart: '◩', 'Order Flow': '⇅', Heatmap: '▦', Options: '⊞', Strategy: '◇', 'Auto Trade': '⚙', 'Live Paper': '●', 'Replay Practice': '↺' };
 const GROUPS: { label: string; views: View[] }[] = [
   { label: 'Market', views: ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options'] },
   { label: 'Research', views: ['Strategy'] },
-  { label: 'Paper trading', views: ['Live Paper', 'Replay Practice'] }
+  { label: 'Paper trading', views: ['Auto Trade', 'Live Paper', 'Replay Practice'] }
 ];
 
 function Dot({ state, label, title }: { state: 'ok' | 'warn' | 'bad'; label: string; title: string }) {
   return <span className={`dot dot-${state}`} title={title}><i />{label}</span>;
 }
 
-/** Left-hand navigation: brand on top, every view as a vertical tab (Alt+1…8). */
+/** Left-hand navigation: brand on top, every view as a vertical tab (Alt+1…9). */
 export function SideNav({ view, onView }: { view: View; onView: (v: View) => void }) {
   return <aside className="sidenav">
     <div className="brand"><img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" /><strong>RJ</strong><small>TERMINAL</small></div>

@@ -21,6 +21,7 @@ import { OrderBlockPanel } from './components/OrderBlockPanel';
 import { LevelsPanel } from './components/LevelsPanel';
 import { PracticeView } from './components/PracticeView';
 import { OrderFlowView } from './components/OrderFlowView';
+import { AutoTradeView } from './components/AutoTradeView';
 import { Empty } from './components/ui';
 
 type Health = { credentialsConfigured: boolean; scripMasterImportedAt: number | null };
@@ -215,6 +216,8 @@ export default function App() {
         ? <MarketFlowView live={gateway.marketFlow} onOpen={openById} notify={notify} />
         : view === 'Heatmap'
         ? <HeatmapView onOpen={openById} />
+        : view === 'Auto Trade'
+        ? <AutoTradeView instrument={selected} notify={notify} />
         : view === 'Replay Practice'
         ? <PracticeView instrument={selected} notify={notify} />
         : view === 'Live Paper'
