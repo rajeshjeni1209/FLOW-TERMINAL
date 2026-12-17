@@ -60,6 +60,17 @@ export function findSetups(bars: LevelBar[], bands: SrBand[], window: { start: s
   return out;
 }
 
+/** The last closed candle as a valid pin (confirmation still to come), or null. Same pin rules as findSetups. */
+export function pendingPin(bars: LevelBar[], bands: SrBand[]): { side: 'CE' | 'PE'; band: SrBand; stop: number; pinTime: number } | null {
+  const i = bars.length - 1; if (i < LOOKBACK) return null;
+  const p = bars[i], range = p.high - p.low; if (range <= 0) return null;
+  const upper = p.high - Math.max(p.open, p.close), lower = Math.min(p.open, p.close) - p.low, before = bars.slice(i - LOOKBACK, i);
+  const sup = bands.find(b => p.low <= b.hi && p.close > b.hi && lower >= MIN_WICK * range && before.every(x => x.close > b.hi));
+  if (sup) return { side: 'CE', band: sup, stop: p.low, pinTime: p.timestamp };
+  const res = bands.find(b => p.high >= b.lo && p.close < b.lo && upper >= MIN_WICK * range && before.every(x => x.close < b.lo));
+  return res ? { side: 'PE', band: res, stop: p.high, pinTime: p.timestamp } : null;
+}
+
 /** Exit decision on an underlying price: stop first (conservative), then target. */
 export function exitFor(side: 'CE' | 'PE', stop: number, target: number, price: number): 'STOP' | 'TARGET' | null {
   if (side === 'CE' ? price <= stop : price >= stop) return 'STOP';

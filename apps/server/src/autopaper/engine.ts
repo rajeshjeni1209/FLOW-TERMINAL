@@ -1,13 +1,13 @@
 import {
   istDayKey, istMinutes, istTimeOnDay, isRegularSession, isTickStale,
-  type AutoPaperSettings, type AutoPaperStatus, type AutoPaperSummary, type AutoPaperTrade, type LevelBar, type LiveTick, type SrBand, type WickSetup
+  type AutoPaperSettings, type AutoPaperStatus, type SetupLive, type AutoPaperSummary, type AutoPaperTrade, type LevelBar, type LiveTick, type SrBand, type WickSetup
 } from '@flow/shared';
 import { dropFilledDays, sessionZones, zoneTolerance } from '../analysis/levels.js';
 import { CHARGE_PRESETS, orderCharges } from '../backtest/charges.js';
 import type { OptionContract } from '../strategy/options.js';
 import { evaluateGates } from '../trading/gates.js';
 import { AutoPaperRepository } from './repository.js';
-import { RULES, bandsFor, exitFor, findSetups } from './setup.js';
+import { RULES, bandsFor, exitFor, findSetups, pendingPin } from './setup.js';
 
 const FIVE = 300_000, DAY = 86_400_000;
 /** Evaluate this long after a 5-minute candle closes, so Sahi has finalised it; give up waiting for it after CANDLE_WAIT_MS. */
@@ -43,6 +43,8 @@ export class AutoPaperEngine {
   private busy = false;
   /** Last time an error was logged per underlying (errors repeat every tick while the network is down). */
   private lastError = new Map<number, number>();
+  /** Live setup view per underlying, recomputed once per closed 5-minute candle. */
+  private liveCache = new Map<number, { key: string; value: SetupLive }>();
   private timer?: NodeJS.Timeout;
 
   constructor(private deps: AutoPaperDeps) {}
@@ -256,6 +258,38 @@ export class AutoPaperEngine {
       }),
       summary, gates, rules: RULES
     };
+  }
+
+  /**
+   * The setup on any underlying right now: bands, setups so far today, a pin waiting for its confirmation candle and the
+   * nearest buy / sell zones. Same rules and data as the engine, closed candles only. Shown in the paper terminal; never traded.
+   */
+  async live(id: number, now = Date.now()): Promise<SetupLive> {
+    const s = this.repo.settings(), dayOpen = istTimeOnDay(now, '09:15');
+    const k = Math.floor((now - dayOpen) / FIVE), lastClose = k >= 1 ? dayOpen + Math.min(k, 75) * FIVE : null;
+    const tick = this.deps.tick(id), fresh = !!tick && !isTickStale(tick, now);
+    const lastPrice = tick?.lastTradePricePaise ?? null;
+    // Recompute once per closed candle (after Sahi had a few seconds to finalise it).
+    const key = `${istDayKey(now)}|${lastClose ?? 0}|${lastClose != null && now - lastClose > EVAL_DELAY_MS ? 1 : 0}`;
+    let value = this.liveCache.get(id)?.key === key ? this.liveCache.get(id)!.value : null;
+    if (!value) {
+      const c = await this.context(id, now);
+      if (!c.ready) return { underlyingId: id, bands: [], setups: [], pending: null, nearestSupport: null, nearestResistance: null, lastPrice, lastClosed: null, fresh,
+        window: { start: s.windowStart, end: s.windowEnd }, note: c.note ?? 'Preparing levels…' };
+      const bars = lastClose == null ? [] : (await this.deps.candles(id, '5m', dayOpen, now)).filter(b => b.timestamp >= dayOpen && b.timestamp + FIVE <= now);
+      const ws = hhmm(s.windowStart), we = hhmm(s.windowEnd);
+      const setups = findSetups(bars, c.bands, { start: s.windowStart, end: '15:00' })
+        .map(x => ({ ...x, inWindow: istMinutes(x.decisionAt) >= ws && istMinutes(x.decisionAt) <= we }));
+      const pin = pendingPin(bars, c.bands), lastBar = bars.at(-1);
+      value = { underlyingId: id, bands: c.bands, setups, pending: pin && lastBar ? { ...pin, decidesAt: lastBar.timestamp + 2 * FIVE } : null,
+        nearestSupport: null, nearestResistance: null, lastPrice, lastClosed: lastBar ? lastBar.timestamp + FIVE : null, fresh,
+        window: { start: s.windowStart, end: s.windowEnd }, note: c.note };
+      this.liveCache.set(id, { key, value });
+    }
+    const ref = lastPrice ?? value.setups.at(-1)?.ref ?? null;
+    const below = ref == null ? [] : value.bands.filter(b => b.hi < ref).sort((a, b) => b.hi - a.hi);
+    const above = ref == null ? [] : value.bands.filter(b => b.lo > ref).sort((a, b) => a.lo - b.lo);
+    return { ...value, lastPrice, fresh, nearestSupport: below[0] ?? null, nearestResistance: above[0] ?? null };
   }
 
   trades(limit = 200): AutoPaperTrade[] { return this.repo.recent(limit); }

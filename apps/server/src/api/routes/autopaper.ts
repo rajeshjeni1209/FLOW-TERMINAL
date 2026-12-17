@@ -14,6 +14,12 @@ export const autoPaperRoutes: RouteModule = (app, { autoPaper }) => {
     return autoPaper.status();
   });
 
+  app.get('/api/autopaper/live/:id', async (request) => {
+    const id = Number((request.params as { id: string }).id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'id must be a positive integer');
+    return autoPaper.live(id);
+  });
+
   app.get('/api/autopaper/trades', async (request) => {
     const limit = Number((request.query as { limit?: string }).limit ?? 200);
     return autoPaper.trades(Number.isInteger(limit) && limit > 0 && limit <= 1000 ? limit : 200);

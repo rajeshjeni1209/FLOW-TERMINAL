@@ -121,3 +121,28 @@ describe('one-day override', () => {
     expect(effective(base, at('2026-01-13', '10:00'))).toMatchObject({ windowEnd: '11:00', maxTradesPerDay: 2 });
   });
 });
+
+describe('live setup view', () => {
+  it('reports a pin waiting for its confirmation candle', async () => {
+    const { pendingPin } = await import('../src/autopaper/setup.js');
+    const bars = supportDay('2026-01-12').slice(0, 7);          // up to the pin, confirmation not closed yet
+    expect(pendingPin(bars, bands)).toMatchObject({ side: 'CE', stop: 999, band: { name: 'PDL' } });
+    expect(pendingPin(supportDay('2026-01-12'), bands)).toBeNull();   // last candle is the confirmation, not a pin
+  });
+
+  it('lists today\'s setups, nearest zones and flags the entry window', async () => {
+    const date = '2026-01-12';
+    const daily = Array.from({ length: 20 }, (_, i) => bar(at('2025-12-10', '09:15') + i * 86_400_000, 1020, 1050, 1000, 1020));
+    const tick: LiveTick = { instrumentId: 1, exchangeSegment: 0, instrumentType: 0, lastTradePricePaise: 1012, lastTradeTime: at(date, '10:00') - 500, receivedAt: at(date, '10:00') - 500, stale: false };
+    const engine = new AutoPaperEngine({
+      candles: async (_id, size, from, to) => size === '1d' ? daily : size === '5m' ? supportDay(date).filter(b => b.timestamp >= from && b.timestamp <= to) : [],
+      quote: async () => null, tick: () => tick, pin: async () => undefined, contract: async () => null, name: () => 'TEST', isDerivative: () => false, log: () => undefined
+    });
+    const live = await engine.live(1, at(date, '10:00'));
+    expect(live.setups).toHaveLength(1);
+    expect(live.setups[0]).toMatchObject({ side: 'CE', inWindow: true });
+    expect(live.nearestSupport?.name).toBe('PDL');
+    expect(live.nearestResistance?.name).toBe('PDH');
+    expect(live.fresh).toBe(true);
+  });
+});

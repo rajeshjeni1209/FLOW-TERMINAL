@@ -603,3 +603,21 @@ tr.dim td { color: var(--text-3); }
 .at-head .panel-head { flex-wrap: wrap; gap: 8px; height: auto; min-height: 44px; }
 .at-head .panel-head h3 { flex-wrap: wrap; white-space: normal; min-width: 0; row-gap: 4px; }
 .at-head .badge { white-space: normal; }
+.pt-signal { grid-column: 1 / -1; order: -1; }
+.pt-sig { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.pt-sig .fine { grid-column: 1 / -1; margin-top: 0; }
+.pt-sig-main { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line); font-size: 12px; }
+.pt-sig-main b { font-size: 15px; }
+.pt-sig-main.buy { border-color: var(--up); background: var(--up-bg); }
+.pt-sig-main.buy b { color: var(--up); }
+.pt-sig-main.sell { border-color: var(--down); background: var(--down-bg); }
+.pt-sig-main.sell b { color: var(--down); }
+.pt-sig-main.wait { border-color: var(--warn); background: var(--warn-bg); }
+.pt-sig-main.idle b { color: var(--text-2); }
+.pt-sig-main button { align-self: flex-start; margin-top: 4px; }
+.pt-zones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pt-zones > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--radius); background: var(--bg-2); font-size: 12px; }
+.pt-zones small { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.pt-zones .up b { color: var(--up); }
+.pt-zones .down b { color: var(--down); }
+@media (max-width: 900px) { .pt-sig, .pt-zones { grid-template-columns: minmax(0, 1fr); } }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CandlestickSeries, ColorType, LineStyle, createChart, type IChartApi, type IPriceLine, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
+import { CandlestickSeries, ColorType, LineStyle, createChart, createSeriesMarkers, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp } from 'lightweight-charts';
 import type { LiveTick } from '@flow/shared';
 import { api, isAbort } from '../lib/api';
 import { CANDLE_MS } from '../lib/market';
@@ -10,6 +10,8 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 export const LIVE_SIZES = ['1m', '3m', '5m'] as const;
 export type LiveSize = typeof LIVE_SIZES[number];
 export interface ChartLine { price: number; title: string; tone: 'up' | 'down' | 'grey' | 'accent'; dashed?: boolean }
+/** Arrow on the candle that opens at `time` (ms). */
+export interface ChartMarker { time: number; side: 'BUY' | 'SELL'; text: string; dim?: boolean }
 
 /** Open time (ms) of the candle containing `t`, aligned to 09:15 IST like Sahi's intraday candles. */
 export function bucketStart(t: number, sizeMs: number): number {
@@ -21,12 +23,13 @@ export function bucketStart(t: number, sizeMs: number): number {
  * Intraday candles of one instrument (real Sahi candles, refreshed each minute) with the forming candle updated from live
  * ticks. Used by the paper terminal for the index and the selected option.
  */
-export function LiveChart({ instrumentId, size, tick, lines = [], empty }: { instrumentId: number | null; size: LiveSize; tick?: LiveTick; lines?: ChartLine[]; empty: string }) {
+export function LiveChart({ instrumentId, size, tick, lines = [], markers = [], empty }: { instrumentId: number | null; size: LiveSize; tick?: LiveTick; lines?: ChartLine[]; markers?: ChartMarker[]; empty: string }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const last = useRef<{ time: number; open: number; high: number; low: number; close: number } | null>(null);
   const priceLines = useRef<IPriceLine[]>([]);
+  const markerApi = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const [state, setState] = useState<{ loading: boolean; error: string | null; bars: number }>({ loading: false, error: null, bars: 0 });
 
   useEffect(() => {
@@ -35,8 +38,9 @@ export function LiveChart({ instrumentId, size, tick, lines = [], empty }: { ins
     const c = createChart(host.current, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: css('--text-3'), fontFamily: css('--font-mono'), fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } }, rightPriceScale: { borderColor: css('--line') }, timeScale: { borderColor: css('--line'), timeVisible: true, secondsVisible: false } });
     series.current = c.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down });
+    markerApi.current = createSeriesMarkers(series.current, []);
     chart.current = c;
-    return () => { c.remove(); chart.current = null; series.current = null; };
+    return () => { c.remove(); chart.current = null; series.current = null; markerApi.current = null; };
   }, [instrumentId != null]);
 
   useEffect(() => {
@@ -81,6 +85,15 @@ export function LiveChart({ instrumentId, size, tick, lines = [], empty }: { ins
     priceLines.current = lines.map(l => s.createPriceLine({ price: l.price / 100, title: l.title, color: color[l.tone], lineWidth: 1,
       lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true }));
   }, [lines, instrumentId, state.bars]);
+
+  // Markers sit on the candle of the chart's size that contains the signal candle.
+  useEffect(() => {
+    const up = css('--up'), down = css('--down'), grey = css('--text-3');
+    markerApi.current?.setMarkers([...markers].sort((a, b) => a.time - b.time).map(m => ({
+      time: toTime(bucketStart(m.time, CANDLE_MS[size])), position: m.side === 'BUY' ? 'belowBar' as const : 'aboveBar' as const,
+      shape: m.side === 'BUY' ? 'arrowUp' as const : 'arrowDown' as const, color: m.dim ? grey : m.side === 'BUY' ? up : down, text: m.text, size: m.dim ? 0.8 : 1.4
+    })));
+  }, [markers, size, state.bars]);
 
   if (instrumentId == null) return <div className="pt-chart pt-empty">{empty}</div>;
   return <div className="pt-chart">

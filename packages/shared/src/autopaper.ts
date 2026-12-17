@@ -93,6 +93,23 @@ export interface AutoPaperSummary {
   net: number; expectancy: number | null; maxDrawdown: number; paperDays: number;
 }
 
+/** Live view of the setup for one underlying (any index / stock), for the paper terminal. Analytical only — never an order. */
+export interface SetupLive {
+  underlyingId: number;
+  bands: SrBand[];
+  /** Setups today (from the window start to 15:00), each flagged whether it is inside the configured entry window. */
+  setups: (WickSetup & { inWindow: boolean })[];
+  /** The last closed candle is a valid pin; the next candle decides (confirmation). */
+  pending: { side: 'CE' | 'PE'; band: SrBand; stop: number; pinTime: number; decidesAt: number } | null;
+  nearestSupport: SrBand | null;
+  nearestResistance: SrBand | null;
+  lastPrice: number | null;
+  lastClosed: number | null;
+  fresh: boolean;
+  window: { start: string; end: string };
+  note: string | null;
+}
+
 export interface AutoPaperStatus {
   mode: 'PAPER';
   realOrders: false;

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { InstrumentSummary, LevelsResponse, LiveTick, OptionChain, OptionLeg, PaperAccount } from '@flow/shared';
+import type { InstrumentSummary, LevelsResponse, LiveTick, OptionChain, OptionLeg, PaperAccount, SetupLive } from '@flow/shared';
 import { api, isAbort } from '../lib/api';
 import { inr, instrumentLabel, istTime, signedInr, tone } from '../lib/format';
-import { LIVE_SIZES, LiveChart, type ChartLine, type LiveSize } from './LiveChart';
+import { LIVE_SIZES, LiveChart, type ChartLine, type ChartMarker, type LiveSize } from './LiveChart';
 import { Badge, Empty, Panel, Segmented } from './ui';
 
 const UNDERLYING_TYPES = new Set(['IDX', 'STK', 'ETF']);
@@ -18,6 +18,34 @@ type Props = {
   notify: (m: string, kind?: 'error' | 'info') => void;
 };
 type Picked = { id: number; type: 'CE' | 'PE'; strike: number; symbol: string; lotSize: number | null };
+
+const zone = (b: { lo: number; hi: number } | null) => b ? `${inr(b.lo)} – ${inr(b.hi)}` : '—';
+const away = (b: { lo: number; hi: number } | null, price: number | null) => b && price != null ? ` (${inr(Math.min(Math.abs(price - b.lo), Math.abs(price - b.hi)))} away)` : '';
+
+/** BUY / SELL card for the S/R setup: an active signal, a pin waiting for confirmation, or the nearest buy / sell zones. */
+function SignalCard({ setup, active, busy, onBuy }: { setup: SetupLive | null; active: SetupLive['setups'][number] | null; busy: boolean; onBuy: (type: 'CE' | 'PE') => void }) {
+  if (!setup) return <Empty>Loading the setup…</Empty>;
+  const price = setup.lastPrice;
+  return <div className="pt-sig">
+    {active ? <div className={`pt-sig-main ${active.side === 'CE' ? 'buy' : 'sell'}`}>
+      <b>{active.side === 'CE' ? '▲ BUY CE' : '▼ BUY PE'}</b>
+      <span>{active.side === 'CE' ? 'Support' : 'Resistance'} {active.band.name} held · confirmed {istTime(active.decisionAt).slice(0, 5)}</span>
+      <span className="num">Stop {inr(active.stop)} · Target {active.target == null ? 'none (no band beyond 1R — skip)' : inr(active.target)} · ref {inr(active.ref)}</span>
+      {!active.inWindow && <span className="dim">Outside your entry window {setup.window.start}–{setup.window.end}</span>}
+      <button className={active.side === 'CE' ? 'pt-buy' : 'pt-sell'} disabled={busy || active.target == null || !setup.fresh} onClick={() => onBuy(active.side)}>
+        Paper BUY ATM {active.side}</button>
+    </div> : setup.pending ? <div className="pt-sig-main wait">
+      <b>⏳ {setup.pending.side === 'CE' ? 'Possible BUY' : 'Possible SELL'} — waiting for confirmation</b>
+      <span>Wick rejection at {setup.pending.band.name} on the {istTime(setup.pending.pinTime).slice(0, 5)} candle. The {istTime(setup.pending.decidesAt - 300_000).slice(0, 5)} candle must close {setup.pending.side === 'CE' ? 'green above it' : 'red below it'}.</span>
+    </div> : <div className="pt-sig-main idle"><b>No signal now</b><span>Wait for price to come to a zone and leave a wick.</span></div>}
+    <div className="pt-zones">
+      <div className="up"><small>BUY zone (support)</small><b>{setup.nearestSupport?.name ?? '—'}</b><span className="num">{zone(setup.nearestSupport)}{away(setup.nearestSupport, price)}</span></div>
+      <div className="down"><small>SELL zone (resistance)</small><b>{setup.nearestResistance?.name ?? '—'}</b><span className="num">{zone(setup.nearestResistance)}{away(setup.nearestResistance, price)}</span></div>
+    </div>
+    <p className="fine">Signals today: {setup.setups.length ? setup.setups.map(x => `${istTime(x.decisionAt).slice(0, 5)} ${x.side === 'CE' ? 'BUY' : 'SELL'}`).join(', ') : 'none'}.
+      {!setup.fresh && ' Data not live — no new entry.'} Rule: price comes to a band from outside, a candle wicks into it and closes back, the next candle confirms. Tested 2021–26 on real premiums: PF 1.26 overall but 0.71 in 2021–24 — use with judgement, not a guarantee.</p>
+  </div>;
+}
 
 /**
  * Paper terminal (Sahi-style): index chart, option chart, option chain ladder with buy / sell, positions with live P&L.
@@ -35,6 +63,7 @@ export function PaperTerminal({ instrument, ticks, onStreamIds, onPositions, not
   const [levels, setLevels] = useState<LevelsResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [chainError, setChainError] = useState<string | null>(null);
+  const [setup, setSetup] = useState<SetupLive | null>(null);
   const lotCache = useRef(new Map<number, number | null>());
 
   // The selected index / stock becomes the underlying (options and futures are ignored here).
@@ -67,6 +96,17 @@ export function PaperTerminal({ instrument, ticks, onStreamIds, onPositions, not
     const timer = window.setInterval(load, 30_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [underlying?.id, expiry]);
+
+  // The S/R setup on this underlying (bands, BUY / SELL signals, a pin waiting for confirmation), refreshed every 15 s.
+  useEffect(() => {
+    setSetup(null);
+    if (!underlying) return;
+    const controller = new AbortController();
+    const load = () => api<SetupLive>(`/api/autopaper/live/${underlying.id}`, { signal: controller.signal }).then(setSetup).catch(() => undefined);
+    void load();
+    const timer = window.setInterval(load, 15_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [underlying?.id]);
 
   const refreshAccount = useCallback(async () => {
     try { const a = await api<PaperAccount>('/api/paper/account'); setAccount(a); onPositions(a.positions.map(p => p.instrumentId)); } catch (e) { notify((e as Error).message); }
@@ -121,8 +161,24 @@ export function PaperTerminal({ instrument, ticks, onStreamIds, onPositions, not
   const pickedTick = picked ? ticks.get(picked.id) : undefined;
   const pickedLtp = pickedTick && !pickedTick.stale ? pickedTick.lastTradePricePaise : null;
 
-  const indexLines: ChartLine[] = useMemo(() => (levels?.levels ?? []).filter(l => l.kind === 'ZONE' || ['PDH', 'PDL', 'ORH', 'ORL'].includes(l.kind))
-    .map(l => ({ price: l.price, title: l.kind === 'ZONE' ? `${spot != null && l.price > spot ? 'R' : 'S'} ×${l.zone?.touches ?? ''}` : l.kind, tone: spot != null && l.price > spot ? 'down' : 'up', dashed: l.kind !== 'ZONE' })), [levels, spot != null && Math.round(spot / 1000)]);
+  // The latest signal counts as "active" for 30 minutes after its confirmation candle closed.
+  const latest = setup?.setups.at(-1) ?? null;
+  const active = latest && Date.now() - latest.decisionAt < 30 * 60_000 ? latest : null;
+  const indexLines: ChartLine[] = useMemo(() => {
+    const out: ChartLine[] = (levels?.levels ?? []).filter(l => l.kind === 'ZONE' || ['PDH', 'PDL', 'ORH', 'ORL'].includes(l.kind))
+      .map(l => ({ price: l.price, title: l.kind === 'ZONE' ? `${spot != null && l.price > spot ? 'R' : 'S'} ×${l.zone?.touches ?? ''}` : l.kind, tone: spot != null && l.price > spot ? 'down' : 'up', dashed: l.kind !== 'ZONE' }));
+    if (active) out.push({ price: active.stop, title: 'STOP', tone: 'down', dashed: true }, ...(active.target != null ? [{ price: active.target, title: 'TARGET', tone: 'up' as const, dashed: true }] : []));
+    return out;
+  }, [levels, spot != null && Math.round(spot / 1000), active?.decisionAt]);
+  const markers: ChartMarker[] = useMemo(() => (setup?.setups ?? []).map(x => ({ time: x.confirmTime, side: x.side === 'CE' ? 'BUY' as const : 'SELL' as const,
+    text: `${x.side === 'CE' ? 'BUY CE' : 'BUY PE'} @ ${x.band.name}`, dim: !x.inWindow || x.target == null })), [setup]);
+
+  const buyAtm = async (type: 'CE' | 'PE') => {
+    const row = rows.find(r => r.atm); const leg = row ? (type === 'CE' ? row.ce : row.pe) : null;
+    if (!row || !leg) { notify('ATM contract not in the chain yet'); return; }
+    const p = await pick(leg, type, row.strike);
+    if (p) await order(p, 'BUY');
+  };
   const optionLines: ChartLine[] = useMemo(() => position ? [{ price: position.averagePricePaise, title: `Avg ${position.quantity}`, tone: 'accent' }] : [], [position?.averagePricePaise, position?.quantity]);
 
   const positions = (account?.positions ?? []).map(p => {
@@ -146,11 +202,16 @@ export function PaperTerminal({ instrument, ticks, onStreamIds, onPositions, not
 
     <div className="pt-grid">
       <Panel title={`${instrumentLabel(underlying)} · ${size}`} className="pt-index">
-        <LiveChart instrumentId={underlying.id} size={size} tick={uTick} lines={indexLines} empty="" />
+        <LiveChart instrumentId={underlying.id} size={size} tick={uTick} lines={indexLines} markers={markers} empty="" />
       </Panel>
       <Panel title={picked ? `${picked.symbol} · ${size}` : 'Option chart'} className="pt-option"
         badge={picked ? <span className={`num ${pickedLtp == null ? 'dim' : ''}`}>{inr(pickedLtp)}</span> : undefined}>
         <LiveChart instrumentId={picked?.id ?? null} size={size} tick={pickedTick} lines={optionLines} empty="Click a CE / PE price in the chain to open its chart." />
+      </Panel>
+
+      <Panel title="S/R signal" className="pt-signal"
+        badge={<Badge kind="neutral" title="Wick rejection at a support / resistance band + confirmation candle, closed 5-minute candles">5m · closed candles</Badge>}>
+        <SignalCard setup={setup} active={active} busy={busy} onBuy={type => void buyAtm(type)} />
       </Panel>
 
       <Panel title="Option chain" className="pt-chain" badge={chain ? <span className="panel-sub">ATM ±{SPAN}</span> : undefined}>
