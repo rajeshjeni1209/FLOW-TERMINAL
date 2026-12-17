@@ -25,6 +25,8 @@ export interface AutoPaperDeps {
   /** Nearest-expiry ATM contract from the scrip master. */
   contract(underlyingId: number, at: number, spot: number, type: 'CE' | 'PE'): Promise<OptionContract | null>;
   name(instrumentId: number): string;
+  /** Options / futures cannot be underlyings (the engine buys options OF the underlying). */
+  isDerivative(instrumentId: number): boolean;
   log(msg: string, extra?: Record<string, unknown>): void;
 }
 
@@ -39,6 +41,8 @@ export class AutoPaperEngine {
   private repo = new AutoPaperRepository();
   private ctx = new Map<number, DayContext>();
   private busy = false;
+  /** Last time an error was logged per underlying (errors repeat every tick while the network is down). */
+  private lastError = new Map<number, number>();
   private timer?: NodeJS.Timeout;
 
   constructor(private deps: AutoPaperDeps) {}
@@ -68,6 +72,8 @@ export class AutoPaperEngine {
     if (o != null && (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.date)) || !HHMM.test(String(o.windowEnd)) || !Number.isInteger(o.maxTradesPerDay) || o.maxTradesPerDay < 1 || o.maxTradesPerDay > 10
       || !(hhmm(next.windowStart) < hhmm(o.windowEnd) && hhmm(o.windowEnd) < hhmm(next.exitTime)))) errors.push('dayOverride needs date YYYY-MM-DD, windowEnd between windowStart and exitTime, maxTradesPerDay 1–10');
     if (!errors.length && !(hhmm(next.windowStart) < hhmm(next.windowEnd) && hhmm(next.windowEnd) < hhmm(next.exitTime) && hhmm(next.exitTime) <= hhmm('15:25'))) errors.push('need windowStart < windowEnd < exitTime ≤ 15:25');
+    const derivatives = (Array.isArray(next.underlyings) ? next.underlyings : []).filter(id => this.deps.isDerivative(id));
+    if (derivatives.length) errors.push(`${derivatives.map(id => this.deps.name(id)).join(', ')}: an option / future cannot be an underlying — add the index or stock itself`);
     if (errors.length) throw new Error(errors.join('; '));
     next.underlyings = [...new Set(next.underlyings)];
     this.repo.saveSettings(next);
@@ -89,8 +95,11 @@ export class AutoPaperEngine {
       for (const t of this.repo.openTrades()) await this.manage(t, s, now);
       if (!s.enabled) return;
       for (const id of s.underlyings) {
+        if (this.deps.isDerivative(id)) continue;
         try { await this.evaluate(id, s, now); } catch (error) {
-          this.repo.event(now, today, id, 'ERROR', `Evaluation failed: ${(error as Error).message}`);
+          if (now - (this.lastError.get(id) ?? 0) < 60_000) continue;
+          this.lastError.set(id, now);
+          this.repo.event(now, today, id, 'ERROR', `Evaluation failed: ${(error as Error).message} (retrying every 5 s; logged at most once a minute)`);
           this.deps.log('Auto paper evaluation failed', { instrumentId: id, err: (error as Error).message });
         }
       }

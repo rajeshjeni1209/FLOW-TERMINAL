@@ -66,6 +66,7 @@ describe('auto paper engine (paper fills only)', () => {
       pin: async () => undefined,
       contract: async (_u, _at, _spot, type) => ({ id: 99, symbol: `TEST 1010 ${type}`, optionType: type, expiry: '2026-01-15', strike: 1010, lotSize: 20 }),
       name: () => 'TEST',
+      isDerivative: id => id === 777,
       log: msg => { events.push(msg); }
     };
     return { engine: new AutoPaperEngine(deps), setTick };
@@ -105,6 +106,7 @@ describe('auto paper engine (paper fills only)', () => {
     const { engine } = harness();
     await expect(engine.updateSettings({ windowStart: '11:00', windowEnd: '10:00' })).rejects.toThrow(/windowStart/);
     await expect(engine.updateSettings({ lots: 0 })).rejects.toThrow(/lots/);
+    await expect(engine.updateSettings({ underlyings: [1, 777] })).rejects.toThrow(/cannot be an underlying/);
     await expect(engine.updateSettings({ dayOverride: { date: '2026-01-12', windowEnd: '15:30', maxTradesPerDay: 5 } })).rejects.toThrow(/dayOverride/);
     await expect(engine.updateSettings({ dayOverride: { date: '2026-01-12', windowEnd: '15:00', maxTradesPerDay: 5 } })).resolves.toMatchObject({ dayOverride: { windowEnd: '15:00' } });
   });

@@ -29,6 +29,10 @@ export function autoPaperDeps(rest: SahiRestMarketDataProvider, stream: SahiMark
       }
       return names.get(id)!;
     },
+    isDerivative: id => {
+      const r = sqliteDb.prepare('SELECT option_type, instrument_type FROM instruments WHERE id = ?').get(id) as { option_type: string | null; instrument_type: string | null } | undefined;
+      return !!r && (r.option_type === 'CE' || r.option_type === 'PE' || /FUT/i.test(r.instrument_type ?? ''));
+    },
     log
   };
 }
