@@ -22,6 +22,7 @@ import { LevelsPanel } from './components/LevelsPanel';
 import { PracticeView } from './components/PracticeView';
 import { OrderFlowView } from './components/OrderFlowView';
 import { AutoTradeView } from './components/AutoTradeView';
+import { PaperTerminal } from './components/PaperTerminal';
 import { Empty } from './components/ui';
 
 type Health = { credentialsConfigured: boolean; scripMasterImportedAt: number | null };
@@ -63,6 +64,7 @@ export default function App() {
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [activeList, setActiveList] = useState<number | null>(() => stored<number | null>('flow.watchlist', null));
   const [positionIds, setPositionIds] = useState<number[]>([]);
+  const [extraIds, setExtraIds] = useState<number[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => store('flow.view', view), [view]);
@@ -96,8 +98,8 @@ export default function App() {
   // One stream subscription covering the selection, the active watchlist and open paper positions.
   const activeWatchlist = watchlists.find(w => w.id === activeList) ?? null;
   const streamIds = useMemo(() => [...new Set([
-    ...(selected ? [selected.id] : []), ...(activeWatchlist?.instruments.map(i => i.id) ?? []), ...positionIds
-  ])].slice(0, MAX_STREAM_IDS), [selected, activeWatchlist, positionIds]);
+    ...(selected ? [selected.id] : []), ...extraIds, ...(activeWatchlist?.instruments.map(i => i.id) ?? []), ...positionIds
+  ])].slice(0, MAX_STREAM_IDS), [selected, activeWatchlist, positionIds, extraIds]);
   const streamKey = streamIds.join(',');
   useEffect(() => {
     if (!streamIds.length || gateway.link !== 'open') return;
@@ -182,6 +184,7 @@ export default function App() {
   const openById = useCallback((id: number) => {
     api<InstrumentSummary>(`/api/instruments/${id}`).then(i => { select(i); setView('Chart'); }).catch(e => notify((e as Error).message));
   }, [notify, select]);
+  const onStreamIds = useCallback((ids: number[]) => setExtraIds(prev => prev.join() === ids.join() ? prev : ids), []);
   const onPositions = useCallback((ids: number[]) => setPositionIds(prev => prev.join() === ids.join() ? prev : ids), []);
 
   const mutateList = async (task: () => Promise<unknown>) => { try { await task(); await refreshWatchlists(); } catch (e) { notify((e as Error).message); } };
@@ -221,7 +224,12 @@ export default function App() {
         : view === 'Replay Practice'
         ? <PracticeView instrument={selected} notify={notify} />
         : view === 'Live Paper'
-        ? <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />
+        ? <>
+          <PaperTerminal instrument={selected} ticks={gateway.ticks} onStreamIds={onStreamIds} onPositions={onPositions} notify={notify} />
+          <details className="pt-more"><summary>Account, order history &amp; journal</summary>
+            <PaperView instrument={selected} ticks={gateway.ticks} onPositions={onPositions} onOpen={openById} notify={notify} />
+          </details>
+        </>
         : !selected
           ? <Empty>Search an instrument (<kbd>Ctrl K</kbd>) or pick one from a watchlist.
               {health?.scripMasterImportedAt != null && <small className="dim"> Scrip master imported {istDateTime(health.scripMasterImportedAt)} IST.</small>}</Empty>

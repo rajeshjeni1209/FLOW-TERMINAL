@@ -566,3 +566,40 @@ tr.dim td { color: var(--text-3); }
 .at-gates li.down b { color: var(--down); }
 .at-log { max-height: 420px; overflow: auto; }
 @media (max-width: 1100px) { .at-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ───────────── Paper terminal (index + options, Sahi-style) ───────────── */
+.pt { display: flex; flex-direction: column; gap: 10px; }
+.pt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--radius); }
+.pt-bar b { font-size: 14px; }
+.pt-bar .num { font-size: 14px; font-weight: 600; }
+.pt-bar select { background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.pt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px; gap: 10px; align-items: stretch; }
+.pt-chart { position: relative; height: clamp(320px, 52vh, 600px); }
+.pt-empty { display: grid; place-items: center; color: var(--text-3); font-size: 12px; text-align: center; padding: 0 20px; }
+.pt-ladder { width: 100%; font-size: 12px; }
+.pt-ladder th { font-size: 10px; letter-spacing: .08em; color: var(--text-3); padding: 4px; text-align: center; border-bottom: 1px solid var(--line); }
+.pt-ladder td { padding: 3px 4px; border-bottom: 1px solid var(--grid); }
+.pt-ladder tr.atm td { background: var(--accent-bg); }
+.pt-ladder tr.atm .pt-strike { color: var(--accent); font-weight: 700; }
+.pt-strike { text-align: center; font-weight: 600; }
+.pt-px { text-align: right; cursor: pointer; border-radius: 4px; }
+.pt-px:hover { background: var(--bg-3); }
+.pt-px.itm { background: rgba(250, 204, 21, .10); }
+.pt-px.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pt-px small { margin-left: 4px; font-size: 9px; color: var(--text-3); }
+.pt-bs { white-space: nowrap; text-align: center; }
+.pt-bs button { padding: 1px 6px; font-size: 11px; font-weight: 700; border: 0; color: #fff; border-radius: 4px; margin: 0 1px; }
+.pt-bs .b, .pt-buy { background: var(--buy); color: #fff; }
+.pt-bs .s, .pt-sell { background: var(--sell); color: #fff; }
+.pt-bs button:hover:not(:disabled), .pt-buy:hover:not(:disabled), .pt-sell:hover:not(:disabled) { filter: brightness(1.1); color: #fff; }
+.pt-ticket { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.pt-ticket label { display: inline-flex; align-items: center; gap: 6px; }
+.pt-ticket input { width: 64px; }
+.pt-buy, .pt-sell { padding: 7px 12px; font-weight: 700; border: 0; }
+.pt-sell.sm { padding: 3px 10px; }
+.pt-more summary { cursor: pointer; color: var(--text-2); font-size: 12px; padding: 6px 2px; }
+@media (max-width: 1400px) { .pt-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pt-chain { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .pt-grid { grid-template-columns: minmax(0, 1fr); } .pt-chart { height: 320px; } }
+.at-head .panel-head { flex-wrap: wrap; gap: 8px; height: auto; min-height: 44px; }
+.at-head .panel-head h3 { flex-wrap: wrap; white-space: normal; min-width: 0; row-gap: 4px; }
+.at-head .badge { white-space: normal; }
