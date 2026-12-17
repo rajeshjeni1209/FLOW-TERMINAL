@@ -5,6 +5,7 @@ import { api, isAbort } from '../lib/api';
 import { inr, instrumentLabel, signedInr } from '../lib/format';
 import { levelLine, levelName } from '../lib/levels';
 import { Badge, Empty, Panel, Segmented, Spinner, Stat } from './ui';
+import { ReplayChain, ReplayOptionChart, priceAt, type Pick } from './ReplayOptions';
 
 const IST_OFFSET_S = 19_800;
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -37,6 +38,8 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
   const [pos, setPos] = useState<Position | null>(null);
   const [journal, setJournal] = useState<{ trades: PracticeTrade[]; summary: PracticeSummary } | null>(null);
   const busy = useRef(false);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [optSize, setOptSize] = useState<'1m' | '5m'>('5m');
 
   useEffect(() => { api<PracticeRange>('/api/practice/range').then(setRange).catch(e => notify((e as Error).message)); }, [notify]);
   const refreshJournal = useCallback(() => api<{ trades: PracticeTrade[]; summary: PracticeSummary }>('/api/practice/trades').then(setJournal).catch(e => notify((e as Error).message)), [notify]);
@@ -46,7 +49,7 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
     if (!instrument) return;
     try { localStorage.setItem('flow.practiceDate', date); } catch { /* storage unavailable */ }
     const controller = new AbortController();
-    setLoading(true); setError(null); setPlaying(false); setPos(null); setDay(null);
+    setLoading(true); setError(null); setPlaying(false); setPos(null); setDay(null); setPick(null);
     api<PracticeDay>(`/api/practice/day?instrument_id=${instrument.id}&date=${date}`, { signal: controller.signal })
       .then(d => { setDay(d); setClock(d.spot[0]?.[0] ?? 555); })
       .catch(e => { if (!isAbort(e)) setError((e as Error).message); })
@@ -134,7 +137,12 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
   }, [day, clock, spotAt, instrument != null]);
   useEffect(() => { if (day) chart.current?.timeScale().fitContent(); }, [day]);
 
-  const buy = (type: 'CE' | 'PE') => { if (atm == null || pos) return; setPos({ type, strike: atm, lots, entryClick: clock }); };
+  const buy = (type: 'CE' | 'PE') => { if (atm == null || pos) return; setPos({ type, strike: atm, lots, entryClick: clock }); setPick({ type, strike: atm }); };
+  /** Buy any strike from the chain (fills at the next recorded minute's open, like the ATM buttons). */
+  const buyPick = (p: Pick) => { if (pos || clock >= lastMinute) return; setPos({ type: p.type, strike: p.strike, lots, entryClick: clock }); setPick(p); };
+  // Open the ATM CE chart when a day loads.
+  useEffect(() => { if (day && !pick && atm != null) setPick({ type: 'CE', strike: atm }); }, [day, atm != null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickPrice = pick ? priceAt(contract(pick.type, pick.strike), clock) : null;
   const warnings = [
     clock < hhmm(day?.window.start ?? '09:30') || clock > hhmm(day?.window.end ?? '11:00') ? `Outside ${day?.window.start ?? '09:30'}–${day?.window.end ?? '11:00'}` : null,
     tradesToday >= (day?.window.maxPerDay ?? 2) ? `Already ${tradesToday} trades on this day (limit ${day?.window.maxPerDay ?? 2})` : null,
@@ -178,6 +186,7 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
         </div>
         {warnings.length > 0 && !pos && <ul className="practice-warn">{warnings.map(w => <li key={w}>⚠ {w}</li>)}</ul>}
         {!pos ? <div className="practice-actions">
+          {pick && (pick.strike !== atm) && <button className="buy-pick" disabled={!day || pickPrice == null || clock >= lastMinute} onClick={() => buyPick(pick)}>Buy {pick.type} {inr(pick.strike)} @ {inr(pickPrice)}<small>selected in the chain</small></button>}
           <button className="buy-ce" disabled={!day || atm == null || !ce || clock >= lastMinute} onClick={() => buy('CE')}>▲ Buy CE {inr(atm)}<small>near support</small></button>
           <button className="buy-pe" disabled={!day || atm == null || !pe || clock >= lastMinute} onClick={() => buy('PE')}>▼ Buy PE {inr(atm)}<small>near resistance</small></button>
         </div> : <div className="practice-pos">
@@ -193,6 +202,21 @@ export function PracticeView({ instrument, notify }: { instrument: InstrumentSum
           {day.levels.filter(l => (l.kind !== 'ORH' && l.kind !== 'ORL') || clock >= 569).sort((a, b) => b.price - a.price).map(l =>
             <li key={`${l.kind}${l.price}`} className={`sig ${spotAt != null && l.price > spotAt ? 'down' : 'up'}`}><span className="sig-time" title={l.label}>{levelName(l, spotAt)}</span><span>{inr(l.price)}</span><span className="dim">{spotAt != null ? signedInr(l.price - spotAt) : ''}</span></li>)}
         </ul>}
+      </Panel>
+    </div>
+
+    <div className="practice-options">
+      <Panel title={pick ? `${day?.symbol ?? ''} ${inr(pick.strike)} ${pick.type} · ${optSize}` : 'Option chart'}
+        badge={pick ? <span className="num">{inr(pickPrice)}</span> : undefined}
+        actions={<Segmented label="Option candle size" options={['1m', '5m'] as const} value={optSize} onChange={setOptSize} />}>
+        <ReplayOptionChart day={day} pick={pick} clock={clock} size={optSize === '1m' ? 1 : 5}
+          entry={pos && pick && pos.type === pick.type && pos.strike === pick.strike ? entryPrice : null} />
+        <p className="fine">Recorded premium up to the replay clock. The data has each minute's open and close only, so candle highs / lows are approximate.</p>
+      </Panel>
+      <Panel title="Option chain" badge={<span className="panel-sub">at {minuteLabel(clock)} · ATM ±6 of the recorded strikes</span>}>
+        <ReplayChain day={day} clock={clock} spot={spotAt} pick={pick} holding={pos ? { type: pos.type, strike: pos.strike } : null}
+          disabled={!day || !!pos || clock >= lastMinute} onPick={setPick} onBuy={buyPick} />
+        {pos && <p className="fine">Exit the open position (Trade panel) before buying another.</p>}
       </Panel>
     </div>
 
