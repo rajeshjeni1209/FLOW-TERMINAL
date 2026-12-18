@@ -1,0 +1,36 @@
+{
+  "dataset": "NIFTY & SENSEX options, 1-minute candles (Nov 2021 - Nov 2026)",
+  "source": "https://github.com/Ved-Aghera-15/dhan-nifty-sensex-options-1min (release data-v1, published 2026-12-06)",
+  "originalProvider": "DhanHQ Data API (expired options / rolling + live capture), collected by a third party; prices originate from NSE (NIFTY) and BSE (SENSEX)",
+  "exchanges": {
+    "NIFTY": "NSE (NFO)",
+    "SENSEX": "BSE (BFO)"
+  },
+  "license": "Code MIT; data 'provided as-is', no warranty (see data-v1/LICENSE, data-v1/README.md)",
+  "downloadedAt": "2026-12-16T05:35:33Z",
+  "integrity": "all 8 release assets match data-v1/SHA256SUMS.txt",
+  "rawFiles": "data-v1/*.tar kept unmodified (rule 6)",
+  "dataQuality": {
+    "verifiedAt": "2026-12-16",
+    "verdict": "USABLE WITH CORRECTIONS — intraday high/low spikes must be flagged against the official exchange day range before stop/target simulation",
+    "coverage": {
+      "NIFTY": "2021-11-17 → 2026-11-13, 0 of 1234 trading days missing, 6 short days",
+      "SENSEX": "2023-05-15 → 2026-11-13, 0 of 866 missing, 18 short days"
+    },
+    "series": "ATM±10 strikes, CE+PE, nearest WEEKLY expiry (identified on all 54 sample days), 09:15–15:29 IST, fields open/high/low/close/volume/iv/oi/strike/spot",
+    "spotVsSahi1m": {
+      "NIFTY": "207,930 minutes: equal to Sahi close 83.7 %, within 1 pt 95.6 %, max diff 86.3",
+      "SENSEX": "207,932 minutes: equal 92.4 %, within 1 pt 95.5 %, max diff 231.3"
+    },
+    "optionsVsBhavcopy": {
+      "NIFTY": "36 days, 1,227 contract-days: OPEN exact 99.7 %, HIGH exact 85.0 %, LOW exact 87.9 %",
+      "SENSEX": "18 days, 493 contract-days: OPEN exact 98.4 %, HIGH exact 67.8 %, LOW exact 69.2 %"
+    },
+    "knownIssues": [
+      "minute high/low outside the official day range on ~13 % (NIFTY) / ~25 % (SENSEX) of contract-days (spurious wicks)",
+      "exchange CLOSE (last-30-min weighted average) is not comparable with the 15:29 minute close",
+      "IV null/0 on 8.7 % (NIFTY) / 4.5 % (SENSEX) of leg-minutes; volume 0 on 3.7 % / 9.6 %",
+      "~30 strike-days failed in the source download (file errors field)"
+    ]
+  }
+}

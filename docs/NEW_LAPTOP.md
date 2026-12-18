@@ -12,7 +12,19 @@ The code is on GitHub (private repo `rajeshjeni1209/FLOW-TERMINAL`). The **data*
    Result: `Desktop\flow-terminal-transfer.zip` (~870 MB): the database (instruments, candles, watchlists, strategies,
    paper / replay / auto-trade records; the cached Sahi token is removed), the NIFTY/SENSEX options dataset with its
    SHA256 checksums, research probes, and Claude Code's notes. Your `.env` (Sahi key) is **not** included.
-2. Send the zip: Gmail turns files over 25 MB into a Google Drive link by itself, or use Drive / a pen drive.
+2. Send the zip — any of these:
+   | Way | Size limit | Notes |
+   | --- | --- | --- |
+   | Pen drive / external disk | any | fastest; no internet |
+   | Google Drive (drive.google.com → New → File upload) | 15 GB free | sign in with the same Google account on the new laptop and download |
+   | Gmail | 25 MB attached; larger becomes a Drive link by itself | uses your Drive space |
+   | WhatsApp Desktop / Web → "Message yourself" → Document | 2 GB | open WhatsApp Web on the new laptop and download |
+   | Telegram → Saved Messages | 2 GB (4 GB Premium) | same idea |
+   | Windows Quick Share / Nearby sharing | any | both laptops on the same Wi-Fi, Bluetooth on |
+
+   **Smaller option (116 MB):** `scripts\export-data.ps1 -NoDataset -Zip -To $HOME\Desktop\flow-terminal-db-only` packs only
+   the database; on the new laptop download the 825 MB options dataset straight from its source with
+   `scripts\download-dataset.ps1` (step 4b).
 3. When the new laptop works: stop the app here (close its window) and switch off auto-start
    (`scripts\autostart.ps1 -Remove`), so both laptops do not use the same Sahi key at once.
 
@@ -37,6 +49,12 @@ The code is on GitHub (private repo `rajeshjeni1209/FLOW-TERMINAL`). The **data*
    powershell -ExecutionPolicy Bypass -File scripts\import-data.ps1 -From $HOME\Downloads\flow-terminal-transfer.zip
    ```
    It unzips, puts the database and dataset in `apps\server\data`, and checks them (database integrity, dataset SHA256).
+   (Use `-From ...\flow-terminal-db-only.zip` if you sent the small database-only zip.)
+
+   4b. **Only if you sent the database-only zip** — download the options dataset (825 MB, resumable, SHA256-checked):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\download-dataset.ps1
+   ```
 5. **Start**:
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\start.ps1

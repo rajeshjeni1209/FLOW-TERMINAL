@@ -30,6 +30,7 @@ A regular Sahi key must be approved in the Sahi dashboard each trading day; the 
 | `scripts\validate.ps1` | Build → type-check → tests; exits non-zero on the first failure |
 | `scripts\export-data.ps1` | Packs the database (tokens removed) + options dataset for another computer; `-Zip` makes one file |
 | `scripts\import-data.ps1` | `-From <folder or .zip>`: puts the data in place and verifies it (integrity, SHA256) |
+| `scripts\download-dataset.ps1` | Downloads the NIFTY/SENSEX options 1m dataset from its public source (resumable, SHA256-checked against `apps/server/reference/dataset-dhan-1min`) |
 | `scripts\keep-awake.ps1` | On charger: no sleep / hibernate, lid close does nothing (`-Undo` to revert) |
 | `scripts\autostart.ps1` | Task Scheduler: start the app at login; `-Archive <ids>` daily option archive; `-Remove` |
 | `scripts\e2e.ps1` | Browser tests (Playwright, installed Chrome) against the running app with real Sahi data — desktop, laptop and phone. `-Ui` to pick/watch tests, `-Headed` to see Chrome, `-Report` for the last report, `-Grep <text>` to filter. Read-only: never places orders |
