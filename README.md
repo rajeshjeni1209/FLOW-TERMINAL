@@ -19,6 +19,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1     # npm ci, creates
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1     # API 127.0.0.1:8787 + UI http://127.0.0.1:5173
 ```
 
+**New laptop?** Follow [`docs/NEW_LAPTOP.md`](docs/NEW_LAPTOP.md) (clone, setup, Sahi key, import the data zip, keep-awake, auto-start).
+
 A regular Sahi key must be approved in the Sahi dashboard each trading day; the token expires at 06:00 IST. Deep links: `?i=<instrumentId>&view=market flow|chart|options|strategy|paper` (`terminal` still opens Chart).
 
 | Script | Purpose |
@@ -26,6 +28,10 @@ A regular Sahi key must be approved in the Sahi dashboard each trading day; the 
 | `scripts\setup.ps1` | Checks Node, `npm ci`, creates `.env`, builds |
 | `scripts\start.ps1` | Refuses to start if ports are busy or `.env` is missing, then `npm run dev` |
 | `scripts\validate.ps1` | Build → type-check → tests; exits non-zero on the first failure |
+| `scripts\export-data.ps1` | Packs the database (tokens removed) + options dataset for another computer; `-Zip` makes one file |
+| `scripts\import-data.ps1` | `-From <folder or .zip>`: puts the data in place and verifies it (integrity, SHA256) |
+| `scripts\keep-awake.ps1` | On charger: no sleep / hibernate, lid close does nothing (`-Undo` to revert) |
+| `scripts\autostart.ps1` | Task Scheduler: start the app at login; `-Archive <ids>` daily option archive; `-Remove` |
 | `scripts\e2e.ps1` | Browser tests (Playwright, installed Chrome) against the running app with real Sahi data — desktop, laptop and phone. `-Ui` to pick/watch tests, `-Headed` to see Chrome, `-Report` for the last report, `-Grep <text>` to filter. Read-only: never places orders |
 
 npm: `npm run dev`, `npm run build`, `npm run lint` (currently a type-check), `npm run test`, `npm run validate`, `npm run strategy -- validate <file.json> --underlying <instrumentId>`.
@@ -71,6 +77,8 @@ packages/shared   types and rules shared by server and UI
 ```
 
 ## UI
+Left menu: **Market** (Market Flow, Chart, Order Flow, Heatmap, Options) · **Research** (Strategy) · **Paper trading** (Auto Trade — the S/R setup traded automatically on paper; Live Paper — index + option charts, option chain with buy/sell and S/R signals; Replay Practice — any past day with index, option chain and option chart). Older notes below.
+
 - **Terminal** — quote header, candles + volume (IST axis, 1m–1d), broker depth ladder, order flow with estimated CVD
 - **Options** — CE | strike | PE chain with OI, ΔOI, IV, LTP; ATM/ITM; PCR from returned OI
 - **Strategy** — strategy workbench (templates, JSON editor, live rule-by-rule evaluation) + Backtest panel (date range, slippage, charges, sizing, results, previous runs)
