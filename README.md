@@ -14,7 +14,7 @@ Tailwind is the decided styling approach but is not installed yet — the UI cur
 Requires Node.js LTS (24+).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1     # npm ci, creates .env from .env.example, builds
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1     # installs deps (no compilers needed), creates .env from .env.example, builds
 # edit .env: set SAHI_KEY_ID / SAHI_SECRET (market-data-only key)
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1     # API 127.0.0.1:8787 + UI http://127.0.0.1:5173
 ```
@@ -25,7 +25,7 @@ A regular Sahi key must be approved in the Sahi dashboard each trading day; the 
 
 | Script | Purpose |
 | --- | --- |
-| `scripts\setup.ps1` | Checks Node, `npm ci`, creates `.env`, builds |
+| `scripts\setup.ps1` | Checks Node, installs deps (`npm ci --ignore-scripts` + esbuild step; uses better-sqlite3's bundled Windows binary, so no Python / C++ tools), creates `.env`, builds |
 | `scripts\start.ps1` | Refuses to start if ports are busy or `.env` is missing, then `npm run dev` |
 | `scripts\validate.ps1` | Build → type-check → tests; exits non-zero on the first failure |
 | `scripts\export-data.ps1` | Packs the database (tokens removed) + options dataset for another computer; `-Zip` makes one file |

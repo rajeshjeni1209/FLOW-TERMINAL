@@ -16,6 +16,7 @@ import type { OrderBlockService } from '../analysis/orderBlockService.js';
 import type { SettingsStore } from '../settings/settings.js';
 import type { CandleFlowStore } from '../application/CandleFlowStore.js';
 import type { AutoPaperEngine } from '../autopaper/engine.js';
+import type { StraddleEngine } from '../straddle/engine.js';
 
 /** Everything route modules need; built once in index.ts. */
 export interface AppContext {
@@ -37,6 +38,8 @@ export interface AppContext {
   /** Live per-candle order flow (estimated buy/sell, visible book) for streamed instruments. */
   candleFlow: CandleFlowStore;
   autoPaper: AutoPaperEngine;
+  /** Expiry-day short straddle, PAPER only. */
+  straddle: StraddleEngine;
 }
 
 export type RouteModule = (app: FastifyInstance, ctx: AppContext) => void;

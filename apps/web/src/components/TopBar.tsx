@@ -4,14 +4,14 @@ import type { ServerLink } from '../hooks/useGateway';
 import { istTime } from '../lib/format';
 import { marketSession } from '../lib/market';
 
-export const VIEWS = ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Auto Trade', 'Live Paper', 'Replay Practice'] as const;
+export const VIEWS = ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options', 'Strategy', 'Auto Trade', 'Live Paper', 'Replay Practice', 'Test Results'] as const;
 export type View = typeof VIEWS[number];
 
 /** Small glyph per tab (text, no icon font). */
-const GLYPH: Record<View, string> = { 'Market Flow': '≋', Chart: '◩', 'Order Flow': '⇅', Heatmap: '▦', Options: '⊞', Strategy: '◇', 'Auto Trade': '⚙', 'Live Paper': '●', 'Replay Practice': '↺' };
+const GLYPH: Record<View, string> = { 'Market Flow': '≋', Chart: '◩', 'Order Flow': '⇅', Heatmap: '▦', Options: '⊞', Strategy: '◇', 'Auto Trade': '⚙', 'Live Paper': '●', 'Replay Practice': '↺', 'Test Results': '✓' };
 const GROUPS: { label: string; views: View[] }[] = [
   { label: 'Market', views: ['Market Flow', 'Chart', 'Order Flow', 'Heatmap', 'Options'] },
-  { label: 'Research', views: ['Strategy'] },
+  { label: 'Research', views: ['Strategy', 'Test Results'] },
   { label: 'Paper trading', views: ['Auto Trade', 'Live Paper', 'Replay Practice'] }
 ];
 
@@ -27,7 +27,7 @@ export function SideNav({ view, onView }: { view: View; onView: (v: View) => voi
       {GROUPS.map(g => <div className="views-group" key={g.label}>
         <span className="views-label">{g.label}</span>
         {g.views.map(v => <button key={v} className={v === view ? 'on' : ''} aria-current={v === view ? 'page' : undefined} onClick={() => onView(v)}
-          data-glyph={GLYPH[v]} title={`Alt+${VIEWS.indexOf(v) + 1}`}>{v}</button>)}
+          data-glyph={GLYPH[v]} title={VIEWS.indexOf(v) < 9 ? `Alt+${VIEWS.indexOf(v) + 1}` : undefined}>{v}</button>)}
       </div>)}
     </nav>
   </aside>;

@@ -22,6 +22,7 @@ import { LevelsPanel } from './components/LevelsPanel';
 import { PracticeView } from './components/PracticeView';
 import { OrderFlowView } from './components/OrderFlowView';
 import { AutoTradeView } from './components/AutoTradeView';
+import { ResearchView } from './components/ResearchView';
 import { PaperTerminal } from './components/PaperTerminal';
 import { Empty } from './components/ui';
 
@@ -219,6 +220,8 @@ export default function App() {
         ? <MarketFlowView live={gateway.marketFlow} onOpen={openById} notify={notify} />
         : view === 'Heatmap'
         ? <HeatmapView onOpen={openById} />
+        : view === 'Test Results'
+        ? <ResearchView />
         : view === 'Auto Trade'
         ? <AutoTradeView instrument={selected} notify={notify} />
         : view === 'Replay Practice'

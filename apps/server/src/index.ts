@@ -34,6 +34,9 @@ import { practiceRoutes } from './api/routes/practice.js';
 import { autoPaperRoutes } from './api/routes/autopaper.js';
 import { AutoPaperEngine } from './autopaper/engine.js';
 import { autoPaperDeps } from './autopaper/deps.js';
+import { straddleRoutes } from './api/routes/straddle.js';
+import { StraddleEngine } from './straddle/engine.js';
+import { straddleDeps } from './straddle/deps.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
 
@@ -75,7 +78,8 @@ const ctx: AppContext = {
   orderBlocks: new OrderBlockService({ rest, settings }),
   settings,
   candleFlow,
-  autoPaper: new AutoPaperEngine(autoPaperDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg)))
+  autoPaper: new AutoPaperEngine(autoPaperDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg))),
+  straddle: new StraddleEngine(straddleDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg)))
 };
 
 app.setErrorHandler((error: FastifyError, request, reply) => {
@@ -112,12 +116,14 @@ heatmapRoutes(app, ctx);
 analysisRoutes(app, ctx);
 practiceRoutes(app, ctx);
 autoPaperRoutes(app, ctx);
+straddleRoutes(app, ctx);
 
 await app.listen({ port: config.PORT, host: '127.0.0.1' });
 await ctx.forward.start();
 void marketFlow.start().catch(error => app.log.error({ err: error }, 'Market Flow failed to start'));
 ctx.heatmap.start();
 void ctx.autoPaper.start().catch(error => app.log.error({ err: error }, 'Auto paper engine failed to start'));
+void ctx.straddle.start().catch(error => app.log.error({ err: error }, 'Straddle paper engine failed to start'));
 
 if (!config.SAHI_KEY_ID || !config.SAHI_SECRET) app.log.warn('SAHI_KEY_ID / SAHI_SECRET are not set in .env — live data is unavailable until they are.');
 
@@ -139,6 +145,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     marketFlow?.stop();
     ctx.heatmap.stop();
     ctx.autoPaper.stop();
+    ctx.straddle.stop();
     stream.stop();
     gateway.close();
     ticks.stop();

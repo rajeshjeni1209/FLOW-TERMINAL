@@ -3,6 +3,7 @@ import type { AutoPaperEvent, AutoPaperSettings, AutoPaperStatus, AutoPaperTrade
 import { api, isAbort } from '../lib/api';
 import { inr, instrumentLabel, istDateTime, istTime, tone } from '../lib/format';
 import { Badge, Empty, Panel, Stat } from './ui';
+import { StraddlePanel } from './StraddlePanel';
 
 type Props = { instrument: InstrumentSummary | null; notify: (m: string, kind?: 'error' | 'info') => void };
 
@@ -155,5 +156,8 @@ export function AutoTradeView({ instrument, notify }: Props) {
       </div>
     </div>
     <p className="fine">Paper only: fills are the option LTP at the decision ± slippage, with option charges. Not a profit guarantee — the research found this setup weak (PF 0.71 in 2021–24). LIVE stays locked until every gate passes.</p>
+
+    <StraddlePanel instrument={instrument} notify={notify} day={day} />
+    <p className="fine">Straddle: paper only, option selling. Not a profit guarantee — unhedged short options can lose much more than one stop in a fast move, and margin is not checked.</p>
   </div>;
 }
