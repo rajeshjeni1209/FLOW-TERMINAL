@@ -24,6 +24,8 @@ export default defineConfig({
   outputDir: 'test-results',
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173',
+    // Signed in once by global-setup (E2E_PASSWORD or APP_DEFAULT_PASSWORD from .env).
+    storageState: '.auth/state.json',
     channel,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

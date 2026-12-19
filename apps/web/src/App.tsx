@@ -22,6 +22,7 @@ import { LevelsPanel } from './components/LevelsPanel';
 import { PracticeView } from './components/PracticeView';
 import { OrderFlowView } from './components/OrderFlowView';
 import { AutoTradeView } from './components/AutoTradeView';
+import { OptionSellingView } from './components/OptionSellingView';
 import { ResearchView } from './components/ResearchView';
 import { PaperTerminal } from './components/PaperTerminal';
 import { Empty } from './components/ui';
@@ -224,6 +225,8 @@ export default function App() {
         ? <ResearchView />
         : view === 'Auto Trade'
         ? <AutoTradeView instrument={selected} notify={notify} />
+        : view === 'Option Selling'
+        ? <OptionSellingView instrument={selected} notify={notify} />
         : view === 'Replay Practice'
         ? <PracticeView instrument={selected} notify={notify} />
         : view === 'Live Paper'

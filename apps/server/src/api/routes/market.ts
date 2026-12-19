@@ -65,8 +65,9 @@ export const marketRoutes: RouteModule = (app, { instruments, stream, rest, orde
   app.get('/api/orderflow/:id/candles', async (request) => {
     const id = parseId((request.params as { id: string }).id);
     const size = (request.query as { size?: string }).size === '5m' ? '5m' : '1m';
-    return { instrumentId: id, size, since: candleFlow.since(id), candles: candleFlow.candles(id, size),
-      note: 'Built live from the Sahi stream since the app started streaming this instrument (no history). Buy/sell volume is ESTIMATED (tick rule); book quantities are broker-visible levels, not the full exchange book.' };
+    const tick = sqliteDb.prepare('SELECT tick_size FROM instruments WHERE id = ?').get(id) as { tick_size: number | null } | undefined;
+    return { instrumentId: id, size, since: candleFlow.since(id), candles: candleFlow.candles(id, size), tickSize: tick?.tick_size ?? null,
+      note: 'Built live from the Sahi stream since the app started streaming this instrument (no history). Buy/sell volume and the footprint are ESTIMATED: Sahi sends quotes, not single trades, so the volume between two quotes is placed at the last traded price and classed buy/sell against the previous best bid/ask (tick rule without depth). Book quantities are broker-visible levels, not the full exchange book.' };
   });
   app.get('/api/orderflow/:id', async (request) => {
     const [snapshot] = orderFlow.getSnapshot([parseId((request.params as { id: string }).id)]);

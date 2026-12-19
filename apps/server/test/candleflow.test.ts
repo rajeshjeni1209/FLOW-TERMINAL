@@ -58,4 +58,20 @@ describe('CandleFlowStore', () => {
     expect(s.candles(1, "1m")).toEqual([]);
     expect(s.since(1)).toBeNull();
   });
+
+  it("classes volume against the previous best bid / ask and builds footprint rows per price (ESTIMATED)", () => {
+    const s = new CandleFlowStore();
+    s.add(tick(T0915 + 1_000, quote(10_000, 1_000, [[9_995, 10]], [[10_005, 10]])));
+    s.add(tick(T0915 + 2_000, quote(10_005, 1_040, [[10_000, 10]], [[10_010, 10]])));   // at prev ask → 40 buy @ 100.05
+    s.add(tick(T0915 + 3_000, quote(10_000, 1_065, [[9_995, 10]], [[10_005, 10]])));    // at prev bid → 25 sell @ 100.00
+    s.add(tick(T0915 + 4_000, quote(10_000, 1_075, [[9_990, 10]], [[10_010, 10]])));    // between bid/ask, unchanged price → tick rule keeps "down" → 10 sell
+    s.add(tick(T0915 + 61_000, quote(10_005, 1_080, [[10_000, 10]], [[10_005, 10]])));  // next minute: price ≥ prev ask 100.10? no; > prev price → tick rule up → 5 buy
+    const [m1, m2] = s.candles(1, "1m");
+    expect(m1).toMatchObject({ volume: 75, buyEst: 40, sellEst: 35, delta: 5 });
+    expect(m1.levels).toEqual([{ price: 10_005, buy: 40, sell: 0, volume: 40 }, { price: 10_000, buy: 0, sell: 35, volume: 35 }]);
+    expect(m2.levels).toEqual([{ price: 10_005, buy: 5, sell: 0, volume: 5 }]);
+    const [five] = s.candles(1, "5m");
+    expect(five.levels).toEqual([{ price: 10_005, buy: 45, sell: 0, volume: 45 }, { price: 10_000, buy: 0, sell: 35, volume: 35 }]);
+    expect(m1.levels[0]).not.toBe(s.candles(1, "1m")[0].levels[0]);                     // callers get copies
+  });
 });

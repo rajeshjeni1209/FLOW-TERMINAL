@@ -19,6 +19,18 @@ const envSchema = z.object({
   SAHI_API_BASE_URL: z.string().url().default('https://direct.sahi.com'),
   SAHI_MARKETDATA_WS_URL: z.string().default('wss://direct.sahi.com/v1/stream/marketdata'),
   FLOW_DB_PATH: z.string().default('./data/flow.sqlite'),
+  // App login. The default password is only used to create the first password hash (when none is stored yet).
+  APP_DEFAULT_PASSWORD: optionalSecret,
+  /** Where "Forgot password" sends the one-time code. Codes are only ever sent here, never to an address typed on screen. */
+  APP_RECOVERY_EMAIL: z.string().optional().transform(v => (v?.trim() ? v.trim() : undefined)).pipe(z.string().email().optional()),
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  /** true = TLS from the start (port 465); false = STARTTLS upgrade (port 587). Empty → true only for port 465. */
+  SMTP_SECURE: z.enum(['true', 'false']).optional().or(z.literal('').transform(() => undefined)),
+  SMTP_USER: optionalSecret,
+  SMTP_PASS: optionalSecret,
+  /** Sender shown in the mail, e.g. "RJ trader <name@gmail.com>". Empty → FLOW TERMINAL <SMTP_USER>. */
+  SMTP_FROM: z.string().optional().transform(v => (v?.trim() ? v.trim() : undefined)),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info')
 });
 

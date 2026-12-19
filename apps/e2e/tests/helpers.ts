@@ -7,7 +7,7 @@ export async function api<T>(path: string): Promise<T> {
   // The dev server restarts on every source edit (tsx watch); ride out a restart instead of failing.
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(5_000) });
+      const response = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(5_000), headers: { cookie: process.env.E2E_SESSION_COOKIE ?? '' } });
       if (!response.ok) throw new Error(`${path} → ${response.status}`);
       return await response.json() as T;
     } catch (error) {

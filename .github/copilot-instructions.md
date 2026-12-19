@@ -31,6 +31,7 @@ Known gaps between this decision and the code (see `DEVELOPMENT_STATUS.md`): the
 ## Credentials
 - `SAHI_KEY_ID` and `SAHI_SECRET` (optional `SAHI_TOTP_SECRET`) — from environment variables / `.env` only. Optional later: `DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN`.
 - `LIVE_TRADING` (default `false`): must be `true` in `.env` — plus a typed confirmation in the UI each day — before LIVE mode can send any order. Never set it from code or the UI.
+- App login (user decision 2026-12-20): `APP_DEFAULT_PASSWORD` creates the first login password (stored only as a scrypt hash; later changes go through the login screen), `APP_RECOVERY_EMAIL` receives the "Forgot password" one-time code, sent through `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` (Gmail App Password). Every `/api` route except `/api/auth/*` and `/api/health`, and the `/ws` stream, require the session cookie.
 - Never hardcode credentials, never commit `.env`, never log secrets. `.env.example` lists every variable without values.
 
 ## Budget

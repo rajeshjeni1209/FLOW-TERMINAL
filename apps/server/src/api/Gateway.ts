@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
 import { isTickStale, type GatewayMessage, type GatewayStatus, type LiveTick, type MarketFlowFrame, type OrderFlowSnapshot } from '@flow/shared';
 
 const HEARTBEAT_MS = 30_000;
@@ -13,8 +13,9 @@ export class Gateway {
   private heartbeat: NodeJS.Timeout;
   private wss: WebSocketServer;
 
-  constructor(server: Server) {
-    this.wss = new WebSocketServer({ server, path: '/ws' });
+  /** `authorize` decides from the upgrade request (cookies) whether a browser may connect; refused upgrades get 401. */
+  constructor(server: Server, authorize: (req: IncomingMessage) => boolean = () => true) {
+    this.wss = new WebSocketServer({ server, path: '/ws', verifyClient: (info, done) => (authorize(info.req) ? done(true) : done(false, 401, 'Sign in first')) });
     this.wss.on('connection', (socket) => {
       this.clients.add(socket);
       this.alive.add(socket);

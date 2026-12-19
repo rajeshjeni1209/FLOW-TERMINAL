@@ -48,3 +48,6 @@ raw/
 # Playwright output
 test-results/
 playwright-report/
+
+# Playwright sign-in session (app login cookie)
+apps/e2e/.auth/

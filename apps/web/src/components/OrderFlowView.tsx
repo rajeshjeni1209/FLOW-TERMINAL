@@ -4,12 +4,14 @@ import type { CandleFlowResponse, InstrumentSummary, LiveTick, OrderFlowSnapshot
 import { api, isAbort } from '../lib/api';
 import { compactQty, inr, istTime, qty } from '../lib/format';
 import { DepthPanel, OrderFlowPanel } from './MarketDepth';
+import { Footprint } from './Footprint';
 import { Badge, Empty, Panel, Segmented } from './ui';
 
 const IST_OFFSET_S = 19_800;
 const toTime = (ms: number) => (Math.floor(ms / 1000) + IST_OFFSET_S) as UTCTimestamp;
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const SIZES = ['1m', '5m'] as const;
+const VIEWS = ['Footprint', 'Candles'] as const;
 
 type Props = { instrument: InstrumentSummary; tick: LiveTick | undefined; snapshot: OrderFlowSnapshot | undefined; mode: StreamMode; onDepthMode: () => void; notify: (m: string) => void };
 
@@ -20,6 +22,7 @@ type Props = { instrument: InstrumentSummary; tick: LiveTick | undefined; snapsh
  */
 export function OrderFlowView({ instrument, tick, snapshot, mode, onDepthMode, notify }: Props) {
   const [size, setSize] = useState<typeof SIZES[number]>('1m');
+  const [view, setView] = useState<typeof VIEWS[number]>('Footprint');
   const [data, setData] = useState<CandleFlowResponse | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -61,13 +64,14 @@ export function OrderFlowView({ instrument, tick, snapshot, mode, onDepthMode, n
   const anyDepth = data?.candles.some(c => c.depth) ?? false;
   return <div className="of-grid">
     <Panel title="Order flow per candle" className="of-main"
-      badge={<><Badge kind="info" title="Buy/sell split by the tick rule from quote volume changes — not exchange trade-side data">ESTIMATED</Badge>{data && !anyDepth ? <Badge kind="warn" title="Without DEPTH ticks the book columns use total buy/sell quantity">no depth yet</Badge> : null}</>}
-      actions={<Segmented label="Candle size" options={SIZES} value={size} onChange={setSize} />}>
-      <div className="chart-wrap of-chart">
+      badge={<><Badge kind="info" title="Buy/sell split against the previous best bid/ask (tick rule without depth) from quote volume changes — not exchange trade-side data">ESTIMATED</Badge>{data && !anyDepth ? <Badge kind="warn" title="Without DEPTH ticks the book columns use total buy/sell quantity">no depth yet</Badge> : null}</>}
+      actions={<><Segmented label="View" options={VIEWS} value={view} onChange={setView} /><Segmented label="Candle size" options={SIZES} value={size} onChange={setSize} /></>}>
+      {view === 'Footprint' && data?.candles.length ? <Footprint candles={data.candles} tickSize={data.tickSize} /> : null}
+      <div className="chart-wrap of-chart" style={view === 'Footprint' && data?.candles.length ? { display: 'none' } : undefined}>
         <div ref={host} className="chart" />
-        {!data?.candles.length && <div className="chart-overlay"><span>No live order flow for {instrument.symbol ?? instrument.companyName} yet — it builds while the market is open and this tab (or the Chart) streams the instrument{mode !== 'DEPTH' ? ' in DEPTH mode' : ''}.</span></div>}
+        {!data?.candles.length && <div className="chart-overlay"><span>No live order flow for {instrument.symbol ?? instrument.companyName} yet — it builds while the market is open and this tab (or the Chart) streams the instrument{mode !== 'DEPTH' ? ' in DEPTH mode' : ''}. Indices have no traded volume: use a future, option or stock for a footprint.</span></div>}
       </div>
-      {rows.length > 0 && <table className="lv-table of-table">
+      {view === 'Candles' && rows.length > 0 && <table className="lv-table of-table">
         <thead><tr><th>Time</th><th className="num">Close</th><th className="num">Volume</th><th className="num">Buy est</th><th className="num">Sell est</th><th className="num">Δ est</th><th>Buy / sell</th><th className="num">Book bid : ask</th><th className="num">Biggest bid</th><th className="num">Biggest ask</th></tr></thead>
         <tbody>{rows.map(c => {
           const total = c.buyEst + c.sellEst; const buyPct = total ? c.buyEst / total * 100 : 50;

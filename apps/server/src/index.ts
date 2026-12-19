@@ -37,13 +37,24 @@ import { autoPaperDeps } from './autopaper/deps.js';
 import { straddleRoutes } from './api/routes/straddle.js';
 import { StraddleEngine } from './straddle/engine.js';
 import { straddleDeps } from './straddle/deps.js';
+import { AuthService, SESSION_COOKIE, readCookie } from './auth/service.js';
+import { mailConfigured, sendResetCode } from './auth/mailer.js';
+import { authRoutes, isPublicPath } from './api/routes/auth.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
+
+// App login: every /api route except the login API and /api/health needs a session cookie, and so does the /ws stream.
+const appAuth = new AuthService({ defaultPassword: config.APP_DEFAULT_PASSWORD, recoveryEmail: config.APP_RECOVERY_EMAIL, sendCode: sendResetCode, mailConfigured });
+const signedIn = (cookieHeader: string | undefined) => appAuth.validSession(readCookie(cookieHeader, SESSION_COOKIE));
+app.addHook('onRequest', async (request, reply) => {
+  if (!request.url.startsWith('/api/') || isPublicPath(request.url)) return;
+  if (!signedIn(request.headers.cookie)) return reply.code(401).send({ error: 'Sign in first', code: 'AUTH_REQUIRED' });
+});
 
 // Compose everything before listening so no request can reach an unassigned dependency.
 const auth = new SahiAuthService();
 const ticks = new TickBatchRepository();
-const gateway = new Gateway(app.server);
+const gateway = new Gateway(app.server, req => signedIn(req.headers.cookie));
 const orderFlow = new OrderFlowAnalytics();
 const candleFlow = new CandleFlowStore();
 const forwardEvents = new ForwardRepository();
@@ -105,6 +116,7 @@ app.get('/api/health', async () => ({
   staleSignalsDisabled: true,
   realOrdersEnabled: false
 }));
+authRoutes(app, appAuth);
 marketRoutes(app, ctx);
 watchlistRoutes(app, ctx);
 tradingRoutes(app, ctx);
@@ -125,6 +137,8 @@ ctx.heatmap.start();
 void ctx.autoPaper.start().catch(error => app.log.error({ err: error }, 'Auto paper engine failed to start'));
 void ctx.straddle.start().catch(error => app.log.error({ err: error }, 'Straddle paper engine failed to start'));
 
+if (!appAuth.status(undefined).passwordSet) app.log.warn('No app password yet — set APP_DEFAULT_PASSWORD (8+ characters) in .env and restart to create it.');
+if (!appAuth.status(undefined).recovery.configured) app.log.warn('Forgot-password emails are off — set APP_RECOVERY_EMAIL, SMTP_USER and SMTP_PASS in .env.');
 if (!config.SAHI_KEY_ID || !config.SAHI_SECRET) app.log.warn('SAHI_KEY_ID / SAHI_SECRET are not set in .env — live data is unavailable until they are.');
 
 void ctx.instruments.refreshIfStale()
