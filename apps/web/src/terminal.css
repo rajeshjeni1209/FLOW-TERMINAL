@@ -1,5 +1,58 @@
 /* ───────────── Tokens ───────────── */
 :root {
+  /* Light theme (default). RJ Support Trader brand on white: navy text, growth green, gold. */
+  --bg: #eef2f7;
+  --bg-1: #ffffff;
+  --bg-2: #f5f7fb;
+  --bg-3: #e8edf4;
+  --line: #dde3ec;
+  --line-2: #c9d2df;
+  --line-3: #a3b0c3;
+  --grid: #edf0f5;
+  --text: #0d1b2e;
+  --text-2: #33445e;
+  --text-3: #66758d;
+  --accent: #a86c00;
+  --on-accent: #ffffff;
+  --brand-green: #1e9e3c;
+  --up: #15803d;
+  --down: #d92d3a;
+  --warn: #c2410c;
+  --up-soft: rgba(21, 128, 61, .30);
+  --down-soft: rgba(217, 45, 58, .28);
+  --up-bg: rgba(21, 128, 61, .10);
+  --down-bg: rgba(217, 45, 58, .09);
+  --warn-bg: rgba(194, 65, 12, .10);
+  --accent-bg: rgba(168, 108, 0, .10);
+  --up-line: rgba(21, 128, 61, .38);
+  --down-line: rgba(217, 45, 58, .38);
+  --warn-line: rgba(194, 65, 12, .38);
+  --accent-line: rgba(168, 108, 0, .40);
+  --shadow: rgba(16, 27, 45, .14);
+  --buy: #16a34a;
+  --sell: #dc2626;
+  --nav-grad-2: #f7f9fc;
+  --nav-grad-3: #eef7f0;
+  --overlay: rgba(255, 255, 255, .65);
+  --card-glass: rgba(255, 255, 255, .94);
+  --card-shadow: rgba(16, 27, 45, .16);
+  color-scheme: light;
+  --radius: 8px;
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --topbar: 52px;
+  --rail: 264px;
+  --nav: 184px;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Dark theme (toggle in the top bar; saved per browser). */
+:root[data-theme="dark"] {
   /* RJ Support Trader brand: deep navy, growth green, gold. */
   --bg: #060b14;
   --bg-1: #0b1321;
@@ -31,19 +84,12 @@
   --shadow: rgba(0, 0, 0, .45);
   --buy: #16a34a;
   --sell: #e5384a;
-  --radius: 8px;
-  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --topbar: 52px;
-  --rail: 264px;
-  --nav: 184px;
+  --nav-grad-2: #08101c;
+  --nav-grad-3: #071a12;
+  --overlay: rgba(6, 11, 20, .6);
+  --card-glass: rgba(11, 19, 33, .88);
+  --card-shadow: rgba(0, 0, 0, .55);
   color-scheme: dark;
-  font-family: var(--font);
-  font-size: 13px;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
@@ -96,7 +142,7 @@ input:focus, select:focus { border-color: var(--accent); }
 .app { height: 100%; display: grid; grid-template-columns: var(--nav) var(--rail) minmax(0, 1fr); grid-template-rows: var(--topbar) minmax(0, 1fr); }
 
 /* Left navigation: brand + every view as a vertical tab */
-.sidenav { grid-row: 1 / -1; grid-column: 1; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--bg-1), #08101c 70%, #071a12); border-right: 1px solid var(--line); overflow-y: auto; z-index: 31; }
+.sidenav { grid-row: 1 / -1; grid-column: 1; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--bg-1), var(--nav-grad-2) 70%, var(--nav-grad-3)); border-right: 1px solid var(--line); overflow-y: auto; z-index: 31; }
 .sidenav .brand { height: var(--topbar); padding: 0 14px; border-bottom: 1px solid var(--line); }
 .views { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; }
 .views-group { display: flex; flex-direction: column; gap: 2px; }
@@ -209,7 +255,7 @@ input:focus, select:focus { border-color: var(--accent); }
 .chart-panel .panel-body { padding: 0; }
 .chart-wrap { position: relative; height: clamp(340px, 52vh, 620px); }
 .chart { position: absolute; inset: 8px 4px 4px 8px; }
-.chart-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 12px; background: rgba(6, 11, 20, .6); pointer-events: none; }
+.chart-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 12px; background: var(--overlay); pointer-events: none; }
 
 /* Depth ladder */
 .ladder-head, .ladder-row { display: grid; font-family: var(--font-mono); font-size: 11.5px; }
@@ -700,8 +746,8 @@ tr.dim td { color: var(--text-3); }
 /* ── Login ─────────────────────────────────────────────────────────────── */
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; overflow: auto;
   background: radial-gradient(ellipse 60% 45% at 18% 12%, rgba(52, 211, 79, .16), transparent 70%), radial-gradient(ellipse 55% 45% at 85% 90%, rgba(245, 183, 42, .14), transparent 70%), var(--bg); }
-.login-card { width: min(400px, 100%); display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding: 26px 28px 28px; background: rgba(11, 19, 33, .88);
-  border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 20px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(52, 211, 79, .06); backdrop-filter: blur(6px); }
+.login-card { width: min(400px, 100%); display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding: 26px 28px 28px; background: var(--card-glass);
+  border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 20px 60px var(--card-shadow), 0 0 0 1px rgba(52, 211, 79, .06); backdrop-filter: blur(6px); }
 .login-logo { width: 220px; height: 220px; align-self: center; border-radius: 14px; margin: -6px 0 -4px; object-fit: cover; }
 .login-brand { margin: 0; text-align: center; font-size: 19px; font-weight: 700; letter-spacing: .01em; }
 .login-tag { display: flex; justify-content: center; align-items: center; gap: 10px; margin: -8px 0 4px; font-size: 12px; letter-spacing: .08em; color: var(--text-2); }
@@ -714,4 +760,23 @@ tr.dim td { color: var(--text-3); }
 .login-row { display: flex; justify-content: space-between; gap: 8px; }
 .login-card .link { align-self: flex-start; }
 .topbar .signout { padding: 4px 10px; font-size: 11px; }
+.topbar .theme-toggle { width: 26px; height: 26px; font-size: 13px; }
 .os-day { display: flex; justify-content: flex-end; }
+
+/* Time Machine (Chart side column): odds from past bars, analysis only */
+.tm-lead { margin-top: 0; }
+.tm-form { margin: 8px 0 4px; }
+.tm-form .segmented { margin-top: 3px; }
+.tm-result { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.tm-verdict { font-size: 12.5px; line-height: 1.5; color: var(--text); }
+.tm-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--bg-3); }
+.tm-bar i { display: block; height: 100%; }
+.tm-bar .t { background: var(--up); }
+.tm-bar .s { background: var(--down); }
+.tm-bar .o { background: var(--line-3); }
+.tm-history { font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.tm-days summary { cursor: pointer; font-size: 12px; color: var(--accent); }
+.tm-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+.tm-table th, .tm-table td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tm-table th { color: var(--text-3); font-weight: 500; }
+.tm-warn { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--warn); line-height: 1.5; }

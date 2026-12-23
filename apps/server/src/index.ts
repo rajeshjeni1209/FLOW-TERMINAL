@@ -40,6 +40,8 @@ import { straddleDeps } from './straddle/deps.js';
 import { AuthService, SESSION_COOKIE, readCookie } from './auth/service.js';
 import { mailConfigured, sendResetCode } from './auth/mailer.js';
 import { authRoutes, isPublicPath } from './api/routes/auth.js';
+import { webStaticRoutes } from './api/static.js';
+import { timeMachineRoutes } from './api/routes/timemachine.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
 
@@ -129,6 +131,8 @@ analysisRoutes(app, ctx);
 practiceRoutes(app, ctx);
 autoPaperRoutes(app, ctx);
 straddleRoutes(app, ctx);
+timeMachineRoutes(app, ctx);
+if (webStaticRoutes(app, config.WEB_DIST_DIR)) app.log.info({ dir: config.WEB_DIST_DIR }, 'Serving the built web UI');
 
 await app.listen({ port: config.PORT, host: '127.0.0.1' });
 await ctx.forward.start();

@@ -19,6 +19,7 @@ import { MarketFlowView } from './components/MarketFlowView';
 import { HeatmapView } from './components/HeatmapView';
 import { OrderBlockPanel } from './components/OrderBlockPanel';
 import { LevelsPanel } from './components/LevelsPanel';
+import { TimeMachinePanel } from './components/TimeMachinePanel';
 import { PracticeView } from './components/PracticeView';
 import { OrderFlowView } from './components/OrderFlowView';
 import { AutoTradeView } from './components/AutoTradeView';
@@ -246,6 +247,7 @@ export default function App() {
                 onSize={setSize} onRange={setRange} onReload={() => setReloadKey(k => k + 1)} structure={structure} levels={levels} />
               <div className="side-col">
                 <LevelsPanel levels={levels} lastPrice={tick?.lastTradePricePaise ?? candles.at(-1)?.close ?? null} error={levelsError} />
+                <TimeMachinePanel instrument={selected} lastPrice={tick?.lastTradePricePaise ?? candles.at(-1)?.close ?? null} />
                 <OrderBlockPanel structure={structure} lastPrice={tick?.lastTradePricePaise ?? candles.at(-1)?.close ?? null} error={structureError} />
                 <DepthPanel tick={tick} mode={mode} onDepthMode={() => setMode('DEPTH')} />
                 <OrderFlowPanel snapshot={gateway.orderFlow.get(selected.id)} mode={mode} />

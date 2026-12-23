@@ -31,11 +31,14 @@ const envSchema = z.object({
   SMTP_PASS: optionalSecret,
   /** Sender shown in the mail, e.g. "RJ trader <name@gmail.com>". Empty → FLOW TERMINAL <SMTP_USER>. */
   SMTP_FROM: z.string().optional().transform(v => (v?.trim() ? v.trim() : undefined)),
+  /** Built web UI served by this server (single-process deployment). Ignored when the folder has no index.html (dev: Vite serves the UI). */
+  WEB_DIST_DIR: z.string().default('../web/dist'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info')
 });
 
 const parsed = envSchema.parse(process.env);
 export const config = {
   ...parsed,
-  FLOW_DB_PATH: parsed.FLOW_DB_PATH === ':memory:' ? ':memory:' : path.resolve(SERVER_ROOT, parsed.FLOW_DB_PATH)
+  FLOW_DB_PATH: parsed.FLOW_DB_PATH === ':memory:' ? ':memory:' : path.resolve(SERVER_ROOT, parsed.FLOW_DB_PATH),
+  WEB_DIST_DIR: path.resolve(SERVER_ROOT, parsed.WEB_DIST_DIR)
 };

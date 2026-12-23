@@ -1,0 +1,10 @@
+[Unit]
+Description=FLOW TERMINAL database backup after market close
+
+[Timer]
+# Server time zone is Asia/Kolkata (setup-server.sh).
+OnCalendar=*-*-* 16:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

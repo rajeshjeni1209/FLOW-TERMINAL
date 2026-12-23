@@ -1,0 +1,18 @@
+[Unit]
+Description=FLOW TERMINAL server (API, live engines and built web UI on 127.0.0.1:8787)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/flow/app/apps/server
+Environment=NODE_ENV=production
+# The database lives outside the release folders so deploys never touch it (overrides FLOW_DB_PATH in .env).
+Environment=FLOW_DB_PATH=/opt/flow/data/flow.sqlite
+ExecStart=/usr/local/bin/node --max-old-space-size=512 dist/index.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

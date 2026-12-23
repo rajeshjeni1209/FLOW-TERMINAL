@@ -30,6 +30,21 @@ function toMarketQuote(q: Record<string, any>): MarketQuote {
   };
 }
 
+/** Upserts candle rows `[ts, o, h, l, c, v(, oi)]` in one transaction. */
+function storeCandles(instrumentId: number, size: CandleSize, rows: unknown[]) {
+  const insert = sqliteDb.prepare(`INSERT INTO candles (instrument_id, size, timestamp, open, high, low, close, volume, open_interest, received_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(instrument_id, size, timestamp) DO UPDATE SET open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,
+      volume=excluded.volume, open_interest=COALESCE(excluded.open_interest, candles.open_interest), received_at=excluded.received_at`);
+  const now = Date.now();
+  sqliteDb.transaction(() => {
+    for (const candle of rows) {
+      const v = candle as number[];
+      if (Array.isArray(v) && v.length >= 6) insert.run(instrumentId, size, v[0], v[1], v[2], v[3], v[4], v[5], v.length > 6 ? v[6] : null, now);
+    }
+  })();
+}
+
 function toOptionLeg(leg: Record<string, any> | null | undefined): OptionLeg | null {
   if (!leg) return null;
   const g = leg.greeks as Record<string, unknown> | null | undefined;
@@ -90,8 +105,8 @@ export class SahiRestMarketDataProvider implements OptionChainProvider, Historic
     const params = new URLSearchParams({ underlying_id: String(underlyingId) });
     if (expiry) params.set('expiry', expiry);
     const result = await this.json(`/v1/marketdata/optionchain?${params.toString()}`);
-    const insert = sqliteDb.prepare(`INSERT INTO option_snapshots (underlying_id, expiry, payload, received_at) VALUES (?, ?, ?, ?)`);
-    insert.run(underlyingId, String(result.expiry ?? expiry ?? ''), JSON.stringify(result), Date.now());
+    // Raw chains are no longer stored (user decision 2026-12-20): nothing read them, and at ~150 KB per fetch
+    // they grew the DB by ~110 MB a day. Historical OI/IV comes from the Dhan 1-minute dataset instead.
     return {
       underlyingId: Number(result.underlying_id ?? underlyingId),
       expiry: String(result.expiry ?? expiry ?? ''),
@@ -108,18 +123,34 @@ export class SahiRestMarketDataProvider implements OptionChainProvider, Historic
     const params = new URLSearchParams({ instrument_id: String(instrumentId), size: apiSize, from: String(from), to: String(to), include_partial: String(includePartial), oi: String(includeOi) });
     const result = await this.json(`/v1/marketdata/candles?${params.toString()}`);
     if (size === '2m') result.candles = aggregateMinutes(result.candles ?? [], 2, includePartial);
-    const insert = sqliteDb.prepare(`INSERT INTO candles (instrument_id, size, timestamp, open, high, low, close, volume, open_interest, received_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(instrument_id, size, timestamp) DO UPDATE SET open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,
-        volume=excluded.volume, open_interest=COALESCE(excluded.open_interest, candles.open_interest), received_at=excluded.received_at`);
-    const tx = sqliteDb.transaction(() => {
-      for (const candle of result.candles ?? []) {
-        const values = candle as number[];
-        if (values.length >= 6) insert.run(instrumentId, size, values[0], values[1], values[2], values[3], values[4], values[5], values.length > 6 ? values[6] : null, Date.now());
-      }
-    });
-    tx();
+    storeCandles(instrumentId, size, result.candles ?? []);
     return { instrumentId: result.instrument_id ?? instrumentId, size, candles: result.candles ?? [], hasMore: Boolean(result.has_more) };
+  }
+
+  /**
+   * Every candle in [from, to], following Sahi's paging (at most 2500 candles per response, newest page first,
+   * `has_more` → request older pages) up to `maxPages`. One page of 1m candles is only ~7 trading days, so chart
+   * ranges of 1m/2m/3m need this. 2m is aggregated once after all 1m pages are merged, so no window is split
+   * at a page boundary. `hasMore` stays true when the page cap stopped the walk before `from`.
+   */
+  async getCandleRange(instrumentId: number, size: CandleSize, from: number, to: number, includePartial = false, includeOi = false, maxPages = 8) {
+    const pageSize: CandleSize = size === '2m' ? '1m' : size;
+    const rows = new Map<number, number[]>();
+    let pageTo = to;
+    let hasMore = false;
+    for (let page = 0; page < maxPages; page++) {
+      const result = await this.getCandles(instrumentId, pageSize, from, pageTo, includePartial, includeOi);
+      const got = (result.candles as number[][]).filter(row => Array.isArray(row) && row.length >= 6);
+      for (const row of got) rows.set(Number(row[0]), row);
+      hasMore = result.hasMore;
+      if (!hasMore || got.length === 0) break;
+      const oldest = got.reduce((min, row) => Math.min(min, Number(row[0])), Number.POSITIVE_INFINITY);
+      if (!Number.isFinite(oldest) || oldest <= from) { hasMore = false; break; }
+      pageTo = oldest - 1;
+    }
+    let candles = [...rows.values()].sort((a, b) => Number(a[0]) - Number(b[0]));
+    if (size === '2m') { candles = aggregateMinutes(candles, 2, includePartial); storeCandles(instrumentId, size, candles); }
+    return { instrumentId, size, candles, hasMore };
   }
 
   async getAllCandles(instrumentId: number, size: CandleSize, to: number, includePartial = false, includeOi = false) {

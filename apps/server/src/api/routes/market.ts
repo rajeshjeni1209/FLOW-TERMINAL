@@ -39,7 +39,7 @@ export const marketRoutes: RouteModule = (app, { instruments, stream, rest, orde
     if (q.all === 'true' && q.size === '1d') return rest.getAllCandles(instrumentId, '1d', to, partial, oi);
     const from = parseId(q.from, 'from');
     if (to < from) throw new HttpError(400, 'to must be >= from');
-    return rest.getCandles(instrumentId, q.size, from, to, partial, oi);
+    return rest.getCandleRange(instrumentId, q.size, from, to, partial, oi);
   });
 
   app.get('/api/market/optionchain/expiries', async (request) => {

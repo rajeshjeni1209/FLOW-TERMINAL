@@ -1,3 +1,4 @@
+import { storedTheme, switchTheme } from '../lib/theme';
 import type { ReactNode } from 'react';
 import type { GatewayStatus } from '@flow/shared';
 import type { ServerLink } from '../hooks/useGateway';
@@ -37,6 +38,7 @@ export function SideNav({ view, onView }: { view: View; onView: (v: View) => voi
 
 export function TopBar({ search, link, status, now }: { search: ReactNode; link: ServerLink; status: GatewayStatus | null; now: number }) {
   const session = marketSession(now);
+  const dark = storedTheme() === 'dark';
   const feed = !status ? 'bad' : status.connected ? 'ok' : status.subscribedInstrumentIds.length ? 'warn' : 'bad';
   return <header className="topbar">
     {search}
@@ -46,6 +48,8 @@ export function TopBar({ search, link, status, now }: { search: ReactNode; link:
       <Dot state={status?.authenticated ? 'ok' : 'bad'} label="Auth" title={status?.authenticated ? 'Sahi token valid' : 'Not authenticated with Sahi'} />
       <span className={`session ${session.open ? 'open' : ''}`} title="09:15–15:30 IST, Mon–Fri. Exchange holidays are not checked.">{session.label}</span>
       <span className="clock"><b>{istTime(now)}</b> IST</span>
+      <button className="theme-toggle icon-btn" title={dark ? 'Light theme' : 'Dark theme'} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+        onClick={() => switchTheme(dark ? 'light' : 'dark')}>{dark ? '☀' : '☾'}</button>
       <button className="signout" title="Sign out" onClick={() => void signOut()}>Sign out</button>
     </div>
   </header>;

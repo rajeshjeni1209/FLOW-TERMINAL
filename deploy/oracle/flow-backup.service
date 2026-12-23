@@ -1,0 +1,7 @@
+[Unit]
+Description=FLOW TERMINAL daily database backup (keeps 7)
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/opt/flow/bin/backup.sh

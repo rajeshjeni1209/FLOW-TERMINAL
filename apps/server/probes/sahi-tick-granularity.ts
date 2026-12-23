@@ -34,6 +34,8 @@ function nearestFuture(symbol: string) {
   return rows.filter(r => toIso(r.expiry_date) >= today).sort((a, b) => toIso(a.expiry_date).localeCompare(toIso(b.expiry_date)))[0] ?? null;
 }
 
+// The Sahi rate limiter waits on unref'd timers; keep the process alive until process.exit at the end.
+setInterval(() => {}, 1 << 30);
 const auth = new SahiAuthService();
 const rest = new SahiRestMarketDataProvider(auth);
 const targets: { id: number; label: string }[] = [];
