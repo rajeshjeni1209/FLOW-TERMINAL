@@ -40,10 +40,11 @@ import { straddleDeps } from './straddle/deps.js';
 import { AuthService, SESSION_COOKIE, readCookie } from './auth/service.js';
 import { mailConfigured, sendResetCode } from './auth/mailer.js';
 import { authRoutes, isPublicPath } from './api/routes/auth.js';
-import { webStaticRoutes } from './api/static.js';
+import { securityHeaders, webStaticRoutes } from './api/static.js';
 import { timeMachineRoutes } from './api/routes/timemachine.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
+securityHeaders(app);
 
 // App login: every /api route except the login API and /api/health needs a session cookie, and so does the /ws stream.
 const appAuth = new AuthService({ defaultPassword: config.APP_DEFAULT_PASSWORD, recoveryEmail: config.APP_RECOVERY_EMAIL, sendCode: sendResetCode, mailConfigured });

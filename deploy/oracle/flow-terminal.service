@@ -13,6 +13,19 @@ ExecStart=/usr/local/bin/node --max-old-space-size=512 dist/index.js
 Restart=always
 RestartSec=5
 TimeoutStopSec=20
+# Hardening (2026-12-24): files private to the user, no privilege gain, read-only system and home, private /tmp.
+# The app writes only /opt/flow/data (database) and its own release folder.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

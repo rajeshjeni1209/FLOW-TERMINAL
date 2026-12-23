@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
-import { resolveStaticFile, webStaticRoutes } from '../src/api/static.js';
+import { resolveStaticFile, securityHeaders, webStaticRoutes } from '../src/api/static.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-web-'));
 fs.mkdirSync(path.join(root, 'assets'));
@@ -45,5 +45,19 @@ describe('built web UI serving', () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-empty-'));
     expect(webStaticRoutes(Fastify(), empty)).toBe(false);
     fs.rmSync(empty, { recursive: true, force: true });
+  });
+
+  it('adds the browser hardening headers to API and page responses', async () => {
+    const app = Fastify();
+    securityHeaders(app);
+    webStaticRoutes(app, root);
+    app.get('/api/health', async () => ({ ok: true }));
+    for (const url of ['/api/health', '/', '/assets/app-abc123.js']) {
+      const res = await app.inject(url);
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+    }
+    await app.close();
   });
 });

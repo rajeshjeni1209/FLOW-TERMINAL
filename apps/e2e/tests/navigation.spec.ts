@@ -12,6 +12,8 @@ test('every tab opens without errors', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
   const tabs = page.getByRole('navigation', { name: 'Views' }).getByRole('button');
+  // The built app renders the nav only after the session check; wait for it before reading the tab names.
+  await expect(tabs.first()).toBeVisible();
   const names = await tabs.allTextContents();
   expect(names.slice(0, 2)).toEqual(['Market Flow', 'Chart']);
   for (const name of names) {

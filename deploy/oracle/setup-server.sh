@@ -33,6 +33,16 @@ sudo systemctl restart systemd-journald
 
 sudo mkdir -p /opt/flow/{releases,data,backups,shared,bin}
 sudo chown -R ubuntu:ubuntu /opt/flow
+chmod 700 /opt/flow/data /opt/flow/backups /opt/flow/shared
+
+# Hardening (2026-12-24): ban IPs that keep failing SSH logins (Tailscale range never banned), shorter login
+# window, no RPC portmapper (not needed), automatic security updates.
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fail2ban unattended-upgrades >/dev/null
+printf '[sshd]\nenabled = true\nbackend = systemd\nmode = aggressive\nmaxretry = 3\nfindtime = 10m\nbantime = 24h\nignoreip = 127.0.0.1/8 ::1 100.64.0.0/10\n' | sudo tee /etc/fail2ban/jail.d/flow-sshd.local >/dev/null
+echo 'LoginGraceTime 30' | sudo tee /etc/ssh/sshd_config.d/60-flow.conf >/dev/null
+sudo sshd -t && sudo systemctl reload ssh
+sudo systemctl enable --now fail2ban >/dev/null 2>&1 && sudo systemctl restart fail2ban
+sudo systemctl disable --now rpcbind.socket rpcbind.service >/dev/null 2>&1 || true
 install -m 755 "$SRC/backup.sh" "$SRC/install-release.sh" /opt/flow/bin/
 sudo install -m 644 "$SRC/flow-terminal.service" "$SRC/flow-backup.service" "$SRC/flow-backup.timer" /etc/systemd/system/
 sudo systemctl daemon-reload

@@ -25,6 +25,18 @@ export function resolveStaticFile(root: string, urlPath: string): string | null 
   try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
 }
 
+/** Browser hardening headers on every response: no framing (clickjacking), no MIME sniffing, no referrer leaks, and
+ *  no camera/microphone/location access. A full CSP is left out: the charts and inline styles would need auditing first. */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()'
+};
+export function securityHeaders(app: FastifyInstance): void {
+  app.addHook('onSend', async (_request, reply, payload) => { reply.headers(SECURITY_HEADERS); return payload; });
+}
+
 export function webStaticRoutes(app: FastifyInstance, root: string): boolean {
   const index = path.join(root, 'index.html');
   if (!fs.existsSync(index)) return false;

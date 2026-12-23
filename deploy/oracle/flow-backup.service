@@ -4,4 +4,8 @@ Description=FLOW TERMINAL daily database backup (keeps 7)
 [Service]
 Type=oneshot
 User=ubuntu
+# Backups hold the whole database (login hash, sessions): readable by the owner only.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
 ExecStart=/opt/flow/bin/backup.sh
