@@ -20,7 +20,23 @@ export interface StraddleSettings {
    * (0 = no wings). A wing is sold when the short leg on its side stops, else at the exit time.
    */
   wingSteps: number;
+  /**
+   * Second paper variant (user, 2026-12-24), run next to the main one on the same expiry days and instruments:
+   * sell a strangle `strikeOffset` listed strikes OTM on each side (0 = ATM straddle) at its own entry time, with its own
+   * per-leg stop; wings, lots, exit time and slippage are shared with the main variant. Separate positions and results.
+   */
+  variantB: StraddleVariantSettings;
 }
+
+export interface StraddleVariantSettings {
+  enabled: boolean;
+  entryTime: string;
+  strikeOffset: number;
+  stopPct: number;
+}
+
+/** A = the main rule (entryTime / stopPct, ATM straddle); B = settings.variantB. */
+export type StraddleVariant = 'A' | 'B';
 
 /** LEG_STOP = a wing sold because the short leg on its side stopped. */
 export type StraddleLegExit = 'STOP' | 'TIME' | 'DAY_END' | 'LEG_STOP';
@@ -49,6 +65,7 @@ export interface StraddleLeg {
 
 export interface StraddlePosition {
   id: number;
+  variant: StraddleVariant;
   underlyingId: number;
   underlyingName: string;
   tradeDate: string;
@@ -88,7 +105,9 @@ export interface StraddleStatus {
   today: string;
   underlyings: { underlyingId: number; name: string; lastPrice: number | null; stale: boolean; nearestExpiry: string | null; expiryToday: boolean; note: string }[];
   open: (Omit<StraddlePosition, 'legs'> & { legs: (StraddleLeg & { ltp: number | null; unrealised: number | null })[]; unrealised: number | null })[];
+  /** Variant A (the main rule). */
   summary: StraddleSummary;
+  summaryB: StraddleSummary;
   rules: string[];
   study: string;
 }

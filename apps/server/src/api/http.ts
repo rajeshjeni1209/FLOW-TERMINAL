@@ -17,6 +17,7 @@ import type { SettingsStore } from '../settings/settings.js';
 import type { CandleFlowStore } from '../application/CandleFlowStore.js';
 import type { AutoPaperEngine } from '../autopaper/engine.js';
 import type { StraddleEngine } from '../straddle/engine.js';
+import type { BreakOiEngine } from '../breakoi/engine.js';
 
 /** Everything route modules need; built once in index.ts. */
 export interface AppContext {
@@ -40,6 +41,8 @@ export interface AppContext {
   autoPaper: AutoPaperEngine;
   /** Expiry-day short straddle, PAPER only. */
   straddle: StraddleEngine;
+  /** Morning-range break + OI confirmation, selling the break-side option, PAPER only. */
+  breakOi: BreakOiEngine;
 }
 
 export type RouteModule = (app: FastifyInstance, ctx: AppContext) => void;

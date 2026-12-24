@@ -6,7 +6,7 @@ import { DEFAULT_STRADDLE_SETTINGS } from '../src/straddle/repository.js';
 // Synthetic prices test the engine's rules and paper bookkeeping only (CLAUDE.md); they never feed the running app.
 const IST = 19_800_000;
 const at = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
-const CE = 501, PE = 502, WCE = 503, WPE = 504;
+const CE = 501, PE = 502, WCE = 503, WPE = 504, SCE = 601, SPE = 701;
 
 function harness(expiry: string, opts: { bars?: Record<number, LevelBar[]>; noWingStrike?: boolean } = {}) {
   const ticks = new Map<number, LiveTick>();
@@ -18,7 +18,7 @@ function harness(expiry: string, opts: { bars?: Record<number, LevelBar[]>; noWi
     pin: async () => undefined,
     contract: async (_u, _at, _spot, type) => ({ id: type === 'CE' ? CE : PE, symbol: `TEST 25000 ${type}`, optionType: type, expiry, strike: 2_500_000, lotSize: 65 }),
     wingContract: async (_u, _at, _spot, type, steps) => opts.noWingStrike ? null
-      : ({ id: type === 'CE' ? WCE : WPE, symbol: `TEST ${25000 + (type === 'CE' ? 1 : -1) * steps * 50} ${type}`, optionType: type, expiry, strike: 2_500_000 + (type === 'CE' ? 1 : -1) * steps * 5_000, lotSize: 65 }),
+      : ({ id: steps === 1 ? (type === 'CE' ? SCE : SPE) : type === 'CE' ? WCE : WPE, symbol: `TEST ${25000 + (type === 'CE' ? 1 : -1) * steps * 50} ${type}`, optionType: type, expiry, strike: 2_500_000 + (type === 'CE' ? 1 : -1) * steps * 5_000, lotSize: 65 }),
     nearestExpiry: async () => expiry,
     name: () => 'TEST',
     isDerivative: id => id === 777,
@@ -131,6 +131,9 @@ describe('expiry-day straddle (paper fills only)', () => {
     await expect(engine.updateSettings({ underlyings: [1, 777] })).rejects.toThrow(/cannot be an underlying/);
     await expect(engine.updateSettings({ wingSteps: -1 })).rejects.toThrow(/wingSteps/);
     await expect(engine.updateSettings({ wingSteps: 2.5 })).rejects.toThrow(/wingSteps/);
+    await expect(engine.updateSettings({ wingSteps: 1 })).rejects.toThrow(/further OTM/);       // default variant B sells ±1
+    await expect(engine.updateSettings({ variantB: { enabled: true, entryTime: '15:10', strikeOffset: 1, stopPct: 30 } })).rejects.toThrow(/variant B/);
+    await expect(engine.updateSettings({ variantB: { enabled: true, entryTime: '11:00', strikeOffset: 1.5, stopPct: 30 } })).rejects.toThrow(/strikeOffset/);
   });
 
   it('with wings: buys ±N OTM wings, sells a wing with its side\'s stop, time-exits the rest, and reports the result without wings', async () => {
@@ -182,5 +185,38 @@ describe('expiry-day straddle (paper fills only)', () => {
     expect(engine.positions().filter(p => p.tradeDate === date)).toHaveLength(0);
     await engine.tick(at(date, '09:31'));
     expect(engine.events(date).find(e => e.type === 'SKIPPED')?.message).toMatch(/wing/);
+  });
+
+  it('variant B: sells a ±1 strangle at 11:00 on the same expiry day as the main 09:20 straddle, with its own stop and its own results', async () => {
+    const date = '2026-03-05', u = 8;
+    const { engine, setTick } = harness(date);
+    expect(DEFAULT_STRADDLE_SETTINGS.variantB).toEqual({ enabled: true, entryTime: '11:00', strikeOffset: 1, stopPct: 30 });
+    await engine.updateSettings({ enabled: true, underlyings: [u], lots: 1, stopPct: 30, slippagePct: 0.5, wingSteps: 8, variantB: { enabled: true, entryTime: '11:00', strikeOffset: 1, stopPct: 40 } }, at(date, '09:00'));
+    const a = at(date, '09:20') + 2_000;
+    setTick(u, 2_500_500, a - 500); setTick(CE, 10_000, a - 500); setTick(PE, 9_000, a - 500); setTick(WCE, 800, a - 500); setTick(WPE, 700, a - 500);
+    await engine.tick(a);
+    expect(engine.positions().filter(p => p.tradeDate === date).map(p => p.variant)).toEqual(['A']);  // B waits for 11:00
+
+    const b = at(date, '11:00') + 2_000;
+    setTick(u, 2_500_500, b - 500); setTick(CE, 9_000, b - 500); setTick(PE, 8_000, b - 500); setTick(SCE, 6_000, b - 500); setTick(SPE, 5_000, b - 500); setTick(WCE, 600, b - 500); setTick(WPE, 500, b - 500);
+    await engine.tick(b);
+    const B = engine.positions().find(p => p.tradeDate === date && p.variant === 'B')!;
+    expect(B).toBeDefined();
+    expect(B.legs.filter(l => l.role === 'SHORT').map(l => [l.optionType, l.strike])).toEqual([['CE', 2_505_000], ['PE', 2_495_000]]);
+    expect(B.legs.find(l => l.role === 'SHORT' && l.optionType === 'CE')).toMatchObject({ entryPrice: Math.round(6_000 * 0.995), stopPrice: Math.round(Math.round(6_000 * 0.995) * 1.4) });
+    expect(B.legs.filter(l => l.role === 'WING')).toHaveLength(2);
+    expect(engine.events(date).find(e => e.type === 'ENTRY' && e.message.startsWith('[B 11:00 strangle ±1]'))).toBeDefined();
+    await engine.tick(b + 5_000);
+    expect(engine.positions().filter(p => p.tradeDate === date)).toHaveLength(2);                  // one per variant per day
+
+    const close = at(date, '15:15') + 1_000;
+    for (const [id, px] of [[u, 2_500_000], [CE, 300], [PE, 200], [SCE, 100], [SPE, 80], [WCE, 10], [WPE, 10]]) setTick(id, px, close - 500);
+    await engine.tick(close);
+    const st = await engine.status(close);
+    expect(st.open).toHaveLength(0);
+    expect(st.summaryB.trades).toBe(1);
+    const nets = engine.positions().filter(p => p.tradeDate === date);
+    expect(st.summaryB.net).toBeCloseTo(nets.find(p => p.variant === 'B')!.net!, 6);
+    expect(nets.find(p => p.variant === 'A')!.status).toBe('CLOSED');
   });
 });

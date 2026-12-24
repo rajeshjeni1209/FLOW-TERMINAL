@@ -1,6 +1,7 @@
 import {
   istDayKey, istMinutes, istTimeOnDay, isRegularSession, isTickStale,
-  type LevelBar, type LiveTick, type StraddleLeg, type StraddleLegExit, type StraddlePosition, type StraddleSettings, type StraddleStatus, type StraddleSummary
+  type LevelBar, type LiveTick, type StraddleLeg, type StraddleLegExit, type StraddlePosition, type StraddleSettings, type StraddleStatus, type StraddleSummary,
+  type StraddleVariant
 } from '@flow/shared';
 import { CHARGE_PRESETS, orderCharges } from '../backtest/charges.js';
 import type { OptionContract } from '../strategy/options.js';
@@ -42,12 +43,22 @@ export const STRADDLE_RULES = [
   'When a short leg stops, the wing on its side is sold at the same time (the study showed holding it on loses more).',
   'Whatever is still open is closed at the exit time (default 15:15).',
   'One straddle per underlying per day. Stale underlying data → no entry; if no entry is possible within 10 minutes the day is skipped.',
-  'Fills: option LTP ± slippage against you (sell lower, buy higher), option charges per order. PAPER only. The results also show the same straddles counted without their wings.'
+  'Fills: option LTP ± slippage against you (sell lower, buy higher), option charges per order. PAPER only. The results also show the same straddles counted without their wings.',
+  'Variant B (second paper test, default on): on the same expiry days it also sells a strangle — the CE and PE the set number of listed strikes OTM (default ±1) — at its own entry time (default 11:00) with its own leg stop (default 30 %); wings, lots, exit time and slippage are shared. Its positions and results are kept apart from the main rule.'
 ];
+
+/** What a variant trades: entry time, leg stop and how many listed strikes OTM the sold legs are (0 = ATM straddle). */
+const variantRule = (s: StraddleSettings, v: StraddleVariant) => v === 'A'
+  ? { entryTime: s.entryTime, stopPct: s.stopPct, offset: 0, label: '' }
+  : { entryTime: s.variantB.entryTime, stopPct: s.variantB.stopPct, offset: s.variantB.strikeOffset, label: `[B ${s.variantB.entryTime} ${s.variantB.strikeOffset ? `strangle ±${s.variantB.strikeOffset}` : 'straddle'}] ` };
+const tag = (p: { variant: StraddleVariant }) => p.variant === 'B' ? ' [B]' : '';
 
 export const STRADDLE_STUDY = 'Studied on 2021-11 → 2026-11 minute data (re-run 2026-12-19, 30 % stop): NIFTY 260 expiry days PF 1.68, SENSEX 175 PF 1.87, every year above 1. With ±8 wings sold on the leg stop: NIFTY PF 1.42, SENSEX 1.56, every year above 1 (wings cost ~40 % of the edge). '
   + 'All of that data has been seen, so this PAPER run is the new unseen test. Differences from the study: expiry days here are the real scrip-master dates (the study estimated them), '
   + 'and stops are checked on live prices (the study only had minute closes). Without wings, short options can lose far more than one stop in a fast gap; margin is not checked.';
+
+export const STRADDLE_STUDY_B = ' Variant B comes from the straddle grid of 2026-12-24 (same minute data, no wings, expiry days inferred): 11:00 strangle ±1, 30 % leg stop — NIFTY PF 2.01 (every year ≥ 1.55), SENSEX PF 1.75 (but 1.40 in 2025, 1.11 in 2026). '
+  + 'It was the best of 90 combinations per index, so part of that edge is selection luck; this PAPER run next to the main rule is its unseen test.';
 
 /**
  * Expiry-day short straddle traded automatically in PAPER mode on live Sahi data (user, 2026-12-19).
@@ -57,10 +68,10 @@ export class StraddleEngine {
   private repo = new StraddleRepository();
   private busy = false;
   private timer?: NodeJS.Timeout;
-  /** Underlying|date pairs decided for today (entered, not an expiry day, or skipped). */
+  /** Variant|underlying|date keys decided for today (entered, not an expiry day, or skipped). */
   private handled = new Set<string>();
-  /** Latest reason an entry could not be made yet, per underlying (logged once when the entry window ends). */
-  private waiting = new Map<number, string>();
+  /** Latest reason an entry could not be made yet, per variant|underlying (logged once when the entry window ends). */
+  private waiting = new Map<string, string>();
   private lastQuote = new Map<number, { at: number; price: number | null }>();
   private lastLog = new Map<string, number>();
 
@@ -79,8 +90,18 @@ export class StraddleEngine {
   settings(): StraddleSettings { return this.repo.settings(); }
 
   async updateSettings(patch: Partial<StraddleSettings>, now = Date.now()): Promise<StraddleSettings> {
-    const next = { ...this.repo.settings(), ...patch };
+    const cur = this.repo.settings();
+    const next = { ...cur, ...patch, variantB: { ...cur.variantB, ...(patch.variantB ?? {}) } };
     const errors: string[] = [];
+    const b = next.variantB;
+    if (typeof b.enabled !== 'boolean') errors.push('variantB.enabled must be true or false');
+    if (!Number.isInteger(b.strikeOffset) || b.strikeOffset < 0 || b.strikeOffset > 10) errors.push('variantB.strikeOffset must be an integer 0–10 (0 = ATM straddle)');
+    if (!(b.stopPct >= 5 && b.stopPct <= 200)) errors.push('variantB.stopPct must be 5–200');
+    if (!HHMM.test(String(b.entryTime))) errors.push('variantB.entryTime must be HH:MM');
+    else if (HHMM.test(String(next.exitTime)) && !(hhmm(b.entryTime) >= hhmm('09:16') && hhmm(b.entryTime) + ENTRY_GRACE_MIN < hhmm(next.exitTime)))
+      errors.push(`variant B needs 09:16 ≤ entryTime and entryTime + ${ENTRY_GRACE_MIN} min < exitTime`);
+    if (Number.isInteger(next.wingSteps) && next.wingSteps > 0 && Number.isInteger(b.strikeOffset) && b.strikeOffset >= next.wingSteps)
+      errors.push('variant B: the wings must be further OTM than the sold strikes (wingSteps > strikeOffset)');
     if (typeof next.enabled !== 'boolean') errors.push('enabled must be true or false');
     if (!Array.isArray(next.underlyings) || next.underlyings.some(id => !Number.isSafeInteger(id) || id <= 0) || next.underlyings.length > 5) errors.push('underlyings must be up to 5 instrument IDs');
     if (!Number.isInteger(next.lots) || next.lots < 1 || next.lots > 10) errors.push('lots must be an integer 1–10');
@@ -95,7 +116,7 @@ export class StraddleEngine {
     if (errors.length) throw new Error(errors.join('; '));
     next.underlyings = [...new Set(next.underlyings)];
     this.repo.saveSettings(next);
-    this.repo.event(now, istDayKey(now), null, 'SETTINGS', `Settings saved: ${next.enabled ? 'ON' : 'OFF'}, ${next.underlyings.map(id => this.deps.name(id)).join(', ') || 'no instrument'}, ${next.lots} lot(s), stop ${next.stopPct}% per leg, ${next.wingSteps ? `wings ±${next.wingSteps} strikes` : 'no wings'}, entry ${next.entryTime}, exit ${next.exitTime}, slippage ${next.slippagePct}%`);
+    this.repo.event(now, istDayKey(now), null, 'SETTINGS', `Settings saved: ${next.enabled ? 'ON' : 'OFF'}, ${next.underlyings.map(id => this.deps.name(id)).join(', ') || 'no instrument'}, ${next.lots} lot(s), stop ${next.stopPct}% per leg, ${next.wingSteps ? `wings ±${next.wingSteps} strikes` : 'no wings'}, entry ${next.entryTime}, exit ${next.exitTime}, slippage ${next.slippagePct}%; variant B ${b.enabled ? `ON: ${b.entryTime} ${b.strikeOffset ? `strangle ±${b.strikeOffset}` : 'straddle'}, stop ${b.stopPct}%` : 'OFF'}`);
     if (next.enabled && next.underlyings.length) await this.deps.pin(next.underlyings).catch(() => undefined);
     return next;
   }
@@ -113,8 +134,10 @@ export class StraddleEngine {
       if (!s.enabled) return;
       for (const id of s.underlyings) {
         if (this.deps.isDerivative(id)) continue;
-        try { await this.tryEnter(id, s, now); } catch (error) {
-          this.once(`err|${id}`, now, 60_000, () => this.repo.event(now, today, id, 'ERROR', `Entry check failed: ${(error as Error).message} (retrying; logged at most once a minute)`));
+        for (const v of (s.variantB.enabled ? ['A', 'B'] : ['A']) as StraddleVariant[]) {
+          try { await this.tryEnter(id, s, now, v); } catch (error) {
+            this.once(`err|${v}|${id}`, now, 60_000, () => this.repo.event(now, today, id, 'ERROR', `${variantRule(s, v).label}Entry check failed: ${(error as Error).message} (retrying; logged at most once a minute)`));
+          }
         }
       }
     } finally { this.busy = false; }
@@ -125,31 +148,35 @@ export class StraddleEngine {
     this.lastLog.set(key, now); fn();
   }
 
-  private async tryEnter(id: number, s: StraddleSettings, now: number): Promise<void> {
-    const today = istDayKey(now), key = `${id}|${today}`, name = this.deps.name(id);
+  private async tryEnter(id: number, s: StraddleSettings, now: number, variant: StraddleVariant = 'A'): Promise<void> {
+    const today = istDayKey(now), key = `${variant}|${id}|${today}`, wkey = `${variant}|${id}`, name = this.deps.name(id);
+    const rule = variantRule(s, variant);
     if (this.handled.has(key)) return;
-    if (this.repo.positionOn(id, today)) { this.handled.add(key); return; }
-    const m = istMinutes(now), start = hhmm(s.entryTime);
+    if (this.repo.positionOn(id, today, variant)) { this.handled.add(key); return; }
+    const m = istMinutes(now), start = hhmm(rule.entryTime);
     if (m < start) return;
     const expiry = await this.deps.nearestExpiry(id, now);
     if (expiry !== today) {
       this.handled.add(key);
-      this.repo.event(now, today, id, 'NOT_EXPIRY', `${name}: not an expiry day (nearest expiry ${expiry ?? 'unknown'}) — no straddle today.`);
+      // Logged once per day by the main rule; variant B follows the same expiry calendar silently.
+      if (variant === 'A') this.repo.event(now, today, id, 'NOT_EXPIRY', `${name}: not an expiry day (nearest expiry ${expiry ?? 'unknown'}) — no straddle today.`);
       return;
     }
     if (m >= start + ENTRY_GRACE_MIN || m >= hhmm(s.exitTime)) {
       this.handled.add(key);
-      this.repo.event(now, today, id, 'SKIPPED', `${name} expiry day: no entry between ${s.entryTime} and ${ENTRY_GRACE_MIN} minutes later — ${this.waiting.get(id) ?? 'the engine was not running then'}. Not entered late.`);
+      this.repo.event(now, today, id, 'SKIPPED', `${rule.label}${name} expiry day: no entry between ${rule.entryTime} and ${ENTRY_GRACE_MIN} minutes later — ${this.waiting.get(wkey) ?? 'the engine was not running then'}. Not entered late.`);
       return;
     }
-    const wait = (why: string) => { this.waiting.set(id, why); };
+    const wait = (why: string) => { this.waiting.set(wkey, why); };
     const tick = this.deps.tick(id);
     if (!tick || isTickStale(tick, now)) return wait('underlying ticks were stale (no entry on stale data)');
     const spot = tick.lastTradePricePaise;
-    const [ce, pe] = await Promise.all([this.deps.contract(id, now, spot, 'CE'), this.deps.contract(id, now, spot, 'PE')]);
-    if (!ce || !pe) return wait('no ATM CE / PE for today\'s expiry in the scrip master');
+    const pick = (type: 'CE' | 'PE') => rule.offset > 0 ? this.deps.wingContract(id, now, spot, type, rule.offset) : this.deps.contract(id, now, spot, type);
+    const [ce, pe] = await Promise.all([pick('CE'), pick('PE')]);
+    if (!ce || !pe) return wait(rule.offset ? `no CE / PE ${rule.offset} listed strike(s) OTM for today's expiry in the scrip master` : 'no ATM CE / PE for today\'s expiry in the scrip master');
     if (ce.expiry !== today || pe.expiry !== today) return wait(`nearest contracts expire ${ce.expiry} / ${pe.expiry}, not today`);
-    if (ce.strike !== pe.strike) return wait(`ATM CE strike ${rs(ce.strike)} ≠ PE strike ${rs(pe.strike)}`);
+    if (rule.offset === 0 && ce.strike !== pe.strike) return wait(`ATM CE strike ${rs(ce.strike)} ≠ PE strike ${rs(pe.strike)}`);
+    if (rule.offset > 0 && !(ce.strike > pe.strike)) return wait(`strangle CE strike ${rs(ce.strike)} is not above PE strike ${rs(pe.strike)}`);
     if (!ce.lotSize || ce.lotSize !== pe.lotSize) return wait('lot size unknown or different between the legs');
     let wings: OptionContract[] = [];
     if (s.wingSteps > 0) {
@@ -166,15 +193,15 @@ export class StraddleEngine {
     const qty = s.lots * ce.lotSize;
     const shortLeg = (c: OptionContract, ltp: number) => {
       const entryPrice = Math.round(ltp * (1 - s.slippagePct / 100));
-      return { optionId: c.id, optionSymbol: c.symbol, optionType: c.optionType, role: 'SHORT' as const, strike: c.strike, entryPrice, stopPrice: Math.round(entryPrice * (1 + s.stopPct / 100)) };
+      return { optionId: c.id, optionSymbol: c.symbol, optionType: c.optionType, role: 'SHORT' as const, strike: c.strike, entryPrice, stopPrice: Math.round(entryPrice * (1 + rule.stopPct / 100)) };
     };
     const wingLeg = (c: OptionContract, ltp: number) =>
       ({ optionId: c.id, optionSymbol: c.symbol, optionType: c.optionType, role: 'WING' as const, strike: c.strike, entryPrice: Math.round(ltp * (1 + s.slippagePct / 100)), stopPrice: 0 });
     const legs = [shortLeg(ce, prices[0]!), shortLeg(pe, prices[1]!), ...wings.map((w, i) => wingLeg(w, prices[2 + i]!))];
-    const p = this.repo.open({ underlyingId: id, underlyingName: name, tradeDate: today, expiry, lots: s.lots, lotSize: ce.lotSize, qty, entryAt: now, indexEntry: spot }, legs);
-    this.handled.add(key); this.waiting.delete(id);
+    const p = this.repo.open({ variant, underlyingId: id, underlyingName: name, tradeDate: today, expiry, lots: s.lots, lotSize: ce.lotSize, qty, entryAt: now, indexEntry: spot }, legs);
+    this.handled.add(key); this.waiting.delete(wkey);
     const credit = (legs[0].entryPrice + legs[1].entryPrice) / 100 * qty, wingCost = legs.slice(2).reduce((a, l) => a + l.entryPrice, 0) / 100 * qty;
-    this.repo.event(now, today, id, 'ENTRY', `PAPER SELL straddle #${p.id}: ${legs.slice(0, 2).map(l => `${qty} × ${l.optionSymbol ?? l.optionId} @ ${rs(l.entryPrice)} (stop ${rs(l.stopPrice)})`).join(' + ')}`
+    this.repo.event(now, today, id, 'ENTRY', `${rule.label}PAPER SELL ${rule.offset ? 'strangle' : 'straddle'} #${p.id}:${legs.slice(0, 2).map(l => `${qty} × ${l.optionSymbol ?? l.optionId} @ ${rs(l.entryPrice)} (stop ${rs(l.stopPrice)})`).join(' + ')}`
       + (wings.length ? `; BUY wings ${legs.slice(2).map(l => `${qty} × ${l.optionSymbol ?? l.optionId} @ ${rs(l.entryPrice)}`).join(' + ')}` : '')
       + ` — ${name} at ${rs(spot)}, credit ₹${credit.toFixed(0)}${wings.length ? `, wings cost ₹${wingCost.toFixed(0)}, net credit ₹${(credit - wingCost).toFixed(0)}` : ''}`);
   }
@@ -225,7 +252,7 @@ export class StraddleEngine {
     const charges = wing ? orderCharges(OPT, 'BUY', l.entryPrice, p.qty) + orderCharges(OPT, 'SELL', exitPrice, p.qty)
       : orderCharges(OPT, 'SELL', l.entryPrice, p.qty) + orderCharges(OPT, 'BUY', exitPrice, p.qty);
     this.repo.closeLeg(l.id, { exitAt: at, exitPrice, exitReason: reason, gross, charges });
-    this.repo.event(at, p.tradeDate, p.underlyingId, 'EXIT', `${wing ? 'PAPER SELL wing' : 'PAPER BUY back'} ${p.qty} × ${l.optionSymbol ?? l.optionId} @ ${rs(exitPrice)} — ${reason}; leg ₹${(gross - charges).toFixed(0)} after ₹${charges.toFixed(0)} charges (straddle #${p.id})`);
+    this.repo.event(at, p.tradeDate, p.underlyingId, 'EXIT', `${wing ? 'PAPER SELL wing' : 'PAPER BUY back'} ${p.qty} × ${l.optionSymbol ?? l.optionId} @ ${rs(exitPrice)} — ${reason}; leg ₹${(gross - charges).toFixed(0)} after ₹${charges.toFixed(0)} charges (straddle #${p.id}${tag(p)})`);
   }
 
   /** Closes the position once both legs are closed. */
@@ -235,7 +262,7 @@ export class StraddleEngine {
     const gross = p.legs.reduce((a, l) => a + (l.gross ?? 0), 0), charges = p.legs.reduce((a, l) => a + (l.charges ?? 0), 0), net = gross - charges;
     const exitAt = Math.max(...p.legs.map(l => l.exitAt ?? now));
     this.repo.closePosition(id, { exitAt, gross, charges, net });
-    this.repo.event(now, p.tradeDate, p.underlyingId, 'CLOSED', `Straddle #${id} closed: net ₹${net.toFixed(0)} (gross ₹${gross.toFixed(0)}, charges ₹${charges.toFixed(0)})`);
+    this.repo.event(now, p.tradeDate, p.underlyingId, 'CLOSED', `Straddle #${id}${tag(p)} closed: net ₹${net.toFixed(0)} (gross ₹${gross.toFixed(0)}, charges ₹${charges.toFixed(0)})`);
   }
 
   /**
@@ -269,11 +296,11 @@ export class StraddleEngine {
     this.finish(p.id, now);
   }
 
-  summary(): StraddleSummary {
-    const nets = this.repo.closedNets(), wins = nets.filter(n => n > 0), losses = nets.filter(n => n <= 0);
+  summary(variant: StraddleVariant = 'A'): StraddleSummary {
+    const nets = this.repo.closedNets(variant), wins = nets.filter(n => n > 0), losses = nets.filter(n => n <= 0);
     const gw = wins.reduce((a, b) => a + b, 0), gl = -losses.reduce((a, b) => a + b, 0), net = gw - gl;
     let peak = 0, eq = 0, dd = 0; for (const n of nets) { eq += n; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); }
-    const bare = this.repo.closedShortOnlyNets(), bw = bare.filter(n => n > 0).reduce((a, b) => a + b, 0), bl = -bare.filter(n => n <= 0).reduce((a, b) => a + b, 0);
+    const bare = this.repo.closedShortOnlyNets(variant), bw = bare.filter(n => n > 0).reduce((a, b) => a + b, 0), bl = -bare.filter(n => n <= 0).reduce((a, b) => a + b, 0);
     return { trades: nets.length, wins: wins.length, winRate: nets.length ? wins.length / nets.length : null, profitFactor: gl > 0 ? gw / gl : null,
       net, expectancy: nets.length ? net / nets.length : null, maxDrawdown: dd, netWithoutWings: bw - bl, profitFactorWithoutWings: bl > 0 ? bw / bl : null };
   }
@@ -285,6 +312,7 @@ export class StraddleEngine {
       const expiryToday = expiry === today;
       const note = !expiry ? 'No options found for this instrument in the scrip master.'
         : expiryToday ? (this.repo.positionOn(id, today) ? 'Expiry day — straddle taken.' : `Expiry day — straddle at ${s.entryTime}.`)
+          + (s.variantB.enabled ? (this.repo.positionOn(id, today, 'B') ? ' Variant B taken.' : ` Variant B at ${s.variantB.entryTime}.`) : '')
         : `Next expiry ${expiry} — the straddle runs only on that day.`;
       return { underlyingId: id, name: this.deps.name(id), lastPrice: t?.lastTradePricePaise ?? null, stale: !t || isTickStale(t, now), nearestExpiry: expiry, expiryToday, note };
     }));
@@ -296,7 +324,7 @@ export class StraddleEngine {
       return { ...p, legs, unrealised: legs.some(l => l.unrealised == null) ? null : legs.reduce((a, l) => a + (l.unrealised ?? 0), 0) };
     });
     return { mode: 'PAPER', realOrders: false, settings: s, session, running: s.enabled && session && s.underlyings.length > 0, today, underlyings, open,
-      summary: this.summary(), rules: STRADDLE_RULES, study: STRADDLE_STUDY };
+      summary: this.summary('A'), summaryB: this.summary('B'), rules: STRADDLE_RULES, study: STRADDLE_STUDY + STRADDLE_STUDY_B };
   }
 
   positions(limit = 200): StraddlePosition[] { return this.repo.recent(limit); }

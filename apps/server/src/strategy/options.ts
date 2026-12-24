@@ -89,6 +89,18 @@ export class OptionResolver {
     if (k < 0 || k >= strikes.length) return null;
     return this.byExpiry.get(expiry)!.find(c => c.optionType === optionType && c.strike === strikes[k]) ?? null;
   }
+
+  /** CE and PE contracts of the nearest expiry on the ATM strike and `n` listed strikes either side (fewer at the list's edge). */
+  band(timeMs: number, spotPaise: number, n: number): OptionContract[] {
+    const expiry = this.nearestExpiry(timeMs);
+    if (!expiry) return [];
+    const list = this.byExpiry.get(expiry)!;
+    const strikes = [...new Set(list.map(c => c.strike))].sort((a, b) => a - b);
+    let atm = 0;
+    for (let k = 1; k < strikes.length; k++) if (Math.abs(strikes[k] - spotPaise) < Math.abs(strikes[atm] - spotPaise)) atm = k;
+    const keep = new Set(strikes.slice(Math.max(0, atm - n), atm + n + 1));
+    return list.filter(c => keep.has(c.strike));
+  }
 }
 
 export const optionTypeFor = (config: StrategyConfig): 'CE' | 'PE' => config.instrument.trade.optionType ?? (config.direction === 'BULLISH' ? 'CE' : 'PE');

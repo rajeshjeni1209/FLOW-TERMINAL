@@ -186,4 +186,5 @@ export * from './practice.js';
 export * from './candleflow.js';
 export * from './autopaper.js';
 export * from './straddle.js';
+export * from './breakoi.js';
 export * from './timemachine.js';

@@ -37,6 +37,9 @@ import { autoPaperDeps } from './autopaper/deps.js';
 import { straddleRoutes } from './api/routes/straddle.js';
 import { StraddleEngine } from './straddle/engine.js';
 import { straddleDeps } from './straddle/deps.js';
+import { breakOiRoutes } from './api/routes/breakoi.js';
+import { BreakOiEngine } from './breakoi/engine.js';
+import { breakOiDeps } from './breakoi/deps.js';
 import { AuthService, SESSION_COOKIE, readCookie } from './auth/service.js';
 import { mailConfigured, sendResetCode } from './auth/mailer.js';
 import { authRoutes, isPublicPath } from './api/routes/auth.js';
@@ -93,7 +96,9 @@ const ctx: AppContext = {
   settings,
   candleFlow,
   autoPaper: new AutoPaperEngine(autoPaperDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg))),
-  straddle: new StraddleEngine(straddleDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg)))
+  straddle: new StraddleEngine(straddleDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg))),
+  // Until its settings are first saved, the range-break + OI engine follows the straddle's instruments (read lazily, after ctx exists).
+  breakOi: new BreakOiEngine(breakOiDeps(rest, stream, gateway, (msg, extra) => app.log.info(extra ?? {}, msg)), () => ctx.straddle.settings().underlyings)
 };
 
 app.setErrorHandler((error: FastifyError, request, reply) => {
@@ -132,6 +137,7 @@ analysisRoutes(app, ctx);
 practiceRoutes(app, ctx);
 autoPaperRoutes(app, ctx);
 straddleRoutes(app, ctx);
+breakOiRoutes(app, ctx);
 timeMachineRoutes(app, ctx);
 if (webStaticRoutes(app, config.WEB_DIST_DIR)) app.log.info({ dir: config.WEB_DIST_DIR }, 'Serving the built web UI');
 
@@ -141,6 +147,7 @@ void marketFlow.start().catch(error => app.log.error({ err: error }, 'Market Flo
 ctx.heatmap.start();
 void ctx.autoPaper.start().catch(error => app.log.error({ err: error }, 'Auto paper engine failed to start'));
 void ctx.straddle.start().catch(error => app.log.error({ err: error }, 'Straddle paper engine failed to start'));
+void ctx.breakOi.start().catch(error => app.log.error({ err: error }, 'Range-break + OI paper engine failed to start'));
 
 if (!appAuth.status(undefined).passwordSet) app.log.warn('No app password yet — set APP_DEFAULT_PASSWORD (8+ characters) in .env and restart to create it.');
 if (!appAuth.status(undefined).recovery.configured) app.log.warn('Forgot-password emails are off — set APP_RECOVERY_EMAIL, SMTP_USER and SMTP_PASS in .env.');
@@ -165,6 +172,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     ctx.heatmap.stop();
     ctx.autoPaper.stop();
     ctx.straddle.stop();
+    ctx.breakOi.stop();
     stream.stop();
     gateway.close();
     ticks.stop();

@@ -57,7 +57,8 @@ export function StraddlePanel({ instrument, notify, day }: Props) {
         {status.running ? <Badge kind="up">Running</Badge> : s.enabled ? <Badge kind="warn">{status.session ? 'No instrument' : 'Market closed'}</Badge> : <Badge kind="neutral">Off</Badge>}</>}
       actions={<button className={`at-toggle ${s.enabled ? 'on' : ''}`} disabled={saving} onClick={() => void save({ enabled: !s.enabled })}>{s.enabled ? 'Stop straddle' : 'Start straddle'}</button>}>
       <p className="dim at-lead">On each instrument's <b>expiry day</b> the server sells its ATM CE + PE at {s.entryTime} on <b>paper</b>, buys back a leg that rises {s.stopPct}%, and closes the rest at {s.exitTime}.
-        {s.wingSteps > 0 ? <> It also <b>buys wings</b> {s.wingSteps} strikes OTM on each side (loss capped in a gap, lower margin); a wing is sold when its side's leg stops.</> : <> <b>No wings</b> — the loss in a fast gap is not capped.</>}</p>
+        {s.wingSteps > 0 ? <> It also <b>buys wings</b> {s.wingSteps} strikes OTM on each side (loss capped in a gap, lower margin); a wing is sold when its side's leg stops.</> : <> <b>No wings</b> — the loss in a fast gap is not capped.</>}
+        {s.variantB.enabled ? <> <b>Variant B</b> (second test, kept apart): at {s.variantB.entryTime} it also sells {s.variantB.strikeOffset ? <>a strangle {s.variantB.strikeOffset} strike{s.variantB.strikeOffset > 1 ? 's' : ''} OTM each side</> : 'the ATM straddle'} with a {s.variantB.stopPct}% leg stop, same wings and exit.</> : null}</p>
       <div className="at-instruments">
         {s.underlyings.length ? s.underlyings.map(id => {
           const u = status.underlyings.find(x => x.underlyingId === id);
@@ -69,7 +70,7 @@ export function StraddlePanel({ instrument, notify, day }: Props) {
         </button>
       </div>
       {status.open.map(p => <div key={p.id}>
-        <h4 className="lv-sub">Open straddle #{p.id} · {p.underlyingName} sold at {inr(p.indexEntry)} · {p.qty} qty ({p.lots} lot) per leg · {rupees(p.unrealised)}</h4>
+        <h4 className="lv-sub">Open {p.variant === 'B' ? 'variant B ' : ''}straddle #{p.id} · {p.underlyingName} sold at {inr(p.indexEntry)} · {p.qty} qty ({p.lots} lot) per leg · {rupees(p.unrealised)}</h4>
         <table className="grid-table"><thead><tr><th>Leg</th><th className="num">Entry</th><th className="num">Stop</th><th className="num">LTP / exit</th><th>Status</th><th className="num">P&amp;L</th></tr></thead>
           <tbody>{p.legs.map(l => <tr key={l.id}><td>{l.role === 'WING' ? <Badge kind="neutral" title="Bought protective option">WING · BUY</Badge> : <Badge kind="info" title="Sold ATM option">SELL</Badge>} {l.optionSymbol ?? l.optionId}</td>
             <td className="num">{inr(l.entryPrice)}</td><td className="num down">{l.role === 'WING' ? '—' : inr(l.stopPrice)}</td>
@@ -85,30 +86,38 @@ export function StraddlePanel({ instrument, notify, day }: Props) {
             onChange={e => setDraft({ ...draft, [f.key]: Number(e.target.value) })} /></label>)}
           {TIMES.map(f => <label key={f.key}>{f.label}<input type="time" value={draft[f.key]} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} /></label>)}
         </div>
+        <h4 className="lv-sub">Variant B (second paper test)</h4>
+        <div className="at-form">
+          <label>Variant B on<input type="checkbox" checked={draft.variantB.enabled} onChange={e => setDraft({ ...draft, variantB: { ...draft.variantB, enabled: e.target.checked } })} /></label>
+          <label>B sells at<input type="time" value={draft.variantB.entryTime} onChange={e => setDraft({ ...draft, variantB: { ...draft.variantB, entryTime: e.target.value } })} /></label>
+          <label>B strikes OTM (0 = straddle)<input type="number" min={0} max={10} value={draft.variantB.strikeOffset} onChange={e => setDraft({ ...draft, variantB: { ...draft.variantB, strikeOffset: Number(e.target.value) } })} /></label>
+          <label>B stop % per leg<input type="number" min={5} step={5} value={draft.variantB.stopPct} onChange={e => setDraft({ ...draft, variantB: { ...draft.variantB, stopPct: Number(e.target.value) } })} /></label>
+        </div>
         <h4 className="lv-sub">The rules it follows</h4>
         <ol className="at-rules">{status.rules.map(r => <li key={r}>{r}</li>)}</ol>
         <p className="fine">{status.study}</p>
       </Panel>
 
       <div className="at-col">
-        <Panel title="Straddle paper results (all days)">
-          <div className="stat-grid">
-            <Stat label="Expiry days traded" value={sum.trades} />
-            <Stat label="Win rate" value={sum.winRate == null ? '—' : `${(sum.winRate * 100).toFixed(0)}%`} />
-            <Stat label="Profit factor" value={sum.profitFactor == null ? '—' : sum.profitFactor.toFixed(2)} />
-            <Stat label="Net" value={rupees(sum.net)} tone={tone(sum.net)} />
-            <Stat label="Per straddle" value={rupees(sum.expectancy)} tone={tone(sum.expectancy)} />
-            <Stat label="Max drawdown" value={rupees(-sum.maxDrawdown)} />
-            <Stat label="Same days, no wings" value={rupees(sum.netWithoutWings)} tone={tone(sum.netWithoutWings)} />
-            <Stat label="PF without wings" value={sum.profitFactorWithoutWings == null ? '—' : sum.profitFactorWithoutWings.toFixed(2)} />
-          </div>
-          <p className="fine">"No wings" counts the same straddles on their sold legs only — what they would have made without the wings.</p>
-        </Panel>
+        {([['A', `Main rule results · ${s.entryTime} straddle`, sum], ['B', `Variant B results · ${s.variantB.entryTime} ${s.variantB.strikeOffset ? `strangle ±${s.variantB.strikeOffset}` : 'straddle'}`, status.summaryB]] as const).map(([v, title, x]) =>
+          <Panel key={v} title={title}>
+            <div className="stat-grid">
+              <Stat label="Expiry days traded" value={x.trades} />
+              <Stat label="Win rate" value={x.winRate == null ? '—' : `${(x.winRate * 100).toFixed(0)}%`} />
+              <Stat label="Profit factor" value={x.profitFactor == null ? '—' : x.profitFactor.toFixed(2)} />
+              <Stat label="Net" value={rupees(x.net)} tone={tone(x.net)} />
+              <Stat label="Per trade" value={rupees(x.expectancy)} tone={tone(x.expectancy)} />
+              <Stat label="Max drawdown" value={rupees(-x.maxDrawdown)} />
+              <Stat label="Same days, no wings" value={rupees(x.netWithoutWings)} tone={tone(x.netWithoutWings)} />
+              <Stat label="PF without wings" value={x.profitFactorWithoutWings == null ? '—' : x.profitFactorWithoutWings.toFixed(2)} />
+            </div>
+            {v === 'A' ? <p className="fine">"No wings" counts the same trades on their sold legs only — what they would have made without the wings.</p> : null}
+          </Panel>)}
         <Panel title="Straddles" badge={<Badge>{positions.length}</Badge>}>
           {!positions.length ? <Empty>No paper straddle yet — the first one comes on the next expiry day.</Empty> : <div className="table-scroll"><table className="grid-table">
-            <thead><tr><th>Date</th><th>Legs</th><th className="num">Charges</th><th className="num">Net</th></tr></thead>
+            <thead><tr><th>Date</th><th>Rule</th><th>Legs</th><th className="num">Charges</th><th className="num">Net</th></tr></thead>
             <tbody>{positions.map(p => <tr key={p.id}>
-              <td>{istDateTime(p.entryAt)}</td>
+              <td>{istDateTime(p.entryAt)}</td><td>{p.variant === 'B' ? <Badge kind="neutral">B</Badge> : <Badge kind="info">Main</Badge>}</td>
               <td>{p.legs.map(l => `${legName(l)} ${inr(l.entryPrice)}→${l.exitPrice == null ? 'open' : `${inr(l.exitPrice)} ${l.exitReason}`}`).join(' · ')}</td>
               <td className="num">{rupees(p.charges)}</td><td className={`num ${tone(p.net)}`}>{p.status === 'OPEN' ? 'open' : rupees(p.net)}</td>
             </tr>)}</tbody>

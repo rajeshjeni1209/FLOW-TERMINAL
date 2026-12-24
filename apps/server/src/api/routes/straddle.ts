@@ -6,7 +6,7 @@ export const straddleRoutes: RouteModule = (app, { straddle }) => {
   app.get('/api/straddle', async () => straddle.status());
 
   app.put<{ Body: Partial<StraddleSettings> }>('/api/straddle/settings', async (request) => {
-    const allowed = ['enabled', 'underlyings', 'lots', 'stopPct', 'entryTime', 'exitTime', 'slippagePct', 'wingSteps'];
+    const allowed = ['enabled', 'underlyings', 'lots', 'stopPct', 'entryTime', 'exitTime', 'slippagePct', 'wingSteps', 'variantB'];
     const body = request.body ?? {};
     const unknown = Object.keys(body).filter(k => !allowed.includes(k));
     if (unknown.length) throw new HttpError(400, `Unknown setting(s): ${unknown.join(', ')}`);
