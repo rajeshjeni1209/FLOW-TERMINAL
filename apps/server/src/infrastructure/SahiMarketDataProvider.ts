@@ -110,7 +110,13 @@ export class SahiMarketDataProvider implements MarketDataProvider {
   private mode: StreamMode = 'LTP';
   /** IDs requested by the UI (in the UI's mode), and IDs pinned by background work with their own mode — the stream carries the union. */
   private requested: number[] = [];
-  private pinned = new Map<number, StreamMode>();
+  /** Pins per owner ('default' for the existing engines). An instrument stays pinned while any owner pins it, in the richest mode. */
+  private pinsByOwner = new Map<string, Map<number, StreamMode>>();
+  private get pinned(): Map<number, StreamMode> {
+    const out = new Map<number, StreamMode>();
+    for (const pins of this.pinsByOwner.values()) for (const [id, mode] of pins) out.set(id, richer(out.get(id), mode));
+    return out;
+  }
 
   constructor(private auth: SahiAuthService, private onTick: (tick: LiveTick) => void,
     private onEvent?: (e: { type: 'CONNECTED' | 'DISCONNECTED'; code?: number; message?: string }) => void) {}
@@ -123,23 +129,34 @@ export class SahiMarketDataProvider implements MarketDataProvider {
   }
 
   /** Keep these instruments subscribed in `mode` regardless of what the UI requests (pinned IDs come first within the 1000 cap). */
-  async pin(ids: number[], mode: StreamMode = 'QUOTE'): Promise<void> {
+  async pin(ids: number[], mode: StreamMode = 'QUOTE', owner = 'default'): Promise<void> {
+    const pins = this.pinsByOwner.get(owner) ?? new Map<number, StreamMode>();
+    this.pinsByOwner.set(owner, pins);
     let changed = false;
     for (const id of ids) {
-      const target = richer(this.pinned.get(id), mode);
-      if (this.pinned.get(id) !== target) { this.pinned.set(id, target); changed = true; }
+      const target = richer(pins.get(id), mode);
+      if (pins.get(id) !== target) { pins.set(id, target); changed = true; }
     }
     if (changed) { this.stopped = false; await this.apply(); }
   }
 
-  async unpin(ids: number[]): Promise<void> {
+  /** Removes only `owner`'s pins; an instrument another owner still pins stays subscribed. */
+  async unpin(ids: number[], owner = 'default'): Promise<void> {
+    const pins = this.pinsByOwner.get(owner);
+    if (!pins) return;
     let changed = false;
-    for (const id of ids) changed = this.pinned.delete(id) || changed;
+    for (const id of ids) changed = pins.delete(id) || changed;
     if (changed) await this.apply();
   }
 
   async changeMode(ids: number[], mode: StreamMode): Promise<void> {
     await this.startSubscriptions([...new Set([...this.requested, ...ids])], mode);
+  }
+
+  /** True when an owner other than `owner` pins this instrument. */
+  pinnedByOther(instrumentId: number, owner: string): boolean {
+    for (const [o, pins] of this.pinsByOwner) if (o !== owner && pins.has(instrumentId)) return true;
+    return false;
   }
 
   /** True when the UI asked for this instrument (background-only instruments are not forwarded to browsers per tick). */

@@ -16,3 +16,12 @@ export async function sendResetCode(to: string, code: string, minutes: number): 
     text: `Your FLOW TERMINAL password reset code is ${code}.\n\nIt is valid for ${minutes} minutes and can be used once.\nIf you did not ask for it, ignore this mail — your password stays the same.`
   });
 }
+
+/** Plain operational alert (e.g. order-flow capture problems) to the recovery address. Never includes secrets or tokens. */
+export async function sendAlertMail(to: string, subject: string, text: string): Promise<void> {
+  if (!mailConfigured) throw new Error('SMTP_USER / SMTP_PASS are not set in .env');
+  const secure = config.SMTP_SECURE ? config.SMTP_SECURE === 'true' : config.SMTP_PORT === 465;
+  const transport = nodemailer.createTransport({ host: config.SMTP_HOST, port: config.SMTP_PORT, secure, requireTLS: !secure,
+    auth: { user: config.SMTP_USER, pass: config.SMTP_PASS } });
+  await transport.sendMail({ from: config.SMTP_FROM ?? `FLOW TERMINAL <${config.SMTP_USER}>`, to, subject, text });
+}

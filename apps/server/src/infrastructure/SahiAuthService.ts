@@ -57,6 +57,12 @@ export class SahiAuthService {
     return this.token;
   }
 
+  /** Expiry of the cached token (epoch ms), or null when none is cached. Never exposes the token itself. */
+  expiresAt(): number | null {
+    this.token ??= this.load();
+    return this.token ? this.token.expiresAt.getTime() : null;
+  }
+
   invalidate(): void {
     this.token = undefined;
     sqliteDb.prepare(`DELETE FROM auth_tokens WHERE provider='sahi'`).run();

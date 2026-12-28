@@ -8,7 +8,7 @@ The app runs 24×7 on an **Oracle Cloud Always Free** VM, so the laptop can be s
 | OS | Ubuntu 24.04, time zone Asia/Kolkata |
 | Login | `ssh -i %USERPROFILE%\.ssh\flow_oracle ubuntu@<public-ip>`. The private key lives only on the laptop; never share it. |
 | App | systemd service `flow-terminal`. It starts on boot and restarts if it crashes. It listens on **127.0.0.1:8787 only**. |
-| Access | **Tailscale only**: `https://flow-terminal.<your-tailnet>.ts.net` on your own devices. No public web port is opened. |
+| Access | **Public via Tailscale Funnel** (user decision 2026-12-27): `https://flow-terminal.<your-tailnet>.ts.net` opens on any device, no Tailscale app needed. Enable: `sudo tailscale funnel --bg 8787`; back to tailnet-only: `sudo tailscale funnel --https=443 off` then `sudo tailscale serve --bg 8787`. No port other than SSH is opened in the VM firewall. |
 | Data | `/opt/flow/data/flow.sqlite`, with a daily backup at 16:05 IST to `/opt/flow/backups` (7 kept). |
 | Secrets | `/opt/flow/shared/.env` (chmod 600), copied from the laptop. It is never put in git. |
 | Cost | ₹0. Always Free shape; the account is **not** upgraded to Pay As You Go. |
@@ -16,7 +16,7 @@ The app runs 24×7 on an **Oracle Cloud Always Free** VM, so the laptop can be s
 ## Rules
 
 - **Run the app on one machine at a time.** The laptop and the server use the same Sahi key: two running copies mint two tokens, hold two sets of stream connections (limit 5 per token) and keep two separate paper records. When the server is running, do not start `scripts\start.ps1` on the laptop, and disable laptop autostart.
-- The app login still applies. Tailscale only decides who can reach the server at all.
+- With Funnel on, the app login (scrypt password, 5 wrong tries → 5-minute lock, HttpOnly SameSite=Strict cookie) is the only gate — use a long password.
 - LIVE orders stay locked (`LIVE_TRADING=false`). The server IP is not registered with Sahi.
 
 ## Update the app after a code change

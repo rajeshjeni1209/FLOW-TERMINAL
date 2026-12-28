@@ -45,6 +45,9 @@ import { mailConfigured, sendResetCode } from './auth/mailer.js';
 import { authRoutes, isPublicPath } from './api/routes/auth.js';
 import { securityHeaders, webStaticRoutes } from './api/static.js';
 import { timeMachineRoutes } from './api/routes/timemachine.js';
+import { captureRoutes } from './api/routes/capture.js';
+import { OrderflowCapture, OWNER as CAPTURE_OWNER } from './capture/service.js';
+import { captureDeps } from './capture/deps.js';
 
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
 securityHeaders(app);
@@ -68,18 +71,36 @@ const settings = new SettingsStore();
 // Market Flow streams ~436 instruments; those are summarised into minute snapshots instead of being
 // stored tick-by-tick or forwarded to browsers, unless the UI asked for the instrument itself.
 let marketFlow: MarketFlowService | undefined;
+// Order-flow capture (feature flag ORDERFLOW_CAPTURE, off by default). Its handlers never throw; a failure there cannot stop ticks.
+let capture: OrderflowCapture | undefined;
 const stream: SahiMarketDataProvider = new SahiMarketDataProvider(auth, (tick) => {
+  if (capture) {
+    try { capture.onTick(tick); } catch { /* capture is best-effort */ }
+    // Instruments only the capture needs skip the server's own tick table and browser fan-out (no extra DB growth).
+    if (capture.owns(tick.instrumentId) && !stream.isRequested(tick.instrumentId) && !stream.pinnedByOther(tick.instrumentId, CAPTURE_OWNER)) return;
+  }
   marketFlow?.onTick(tick);
   if (marketFlow?.handles(tick.instrumentId) && !stream.isRequested(tick.instrumentId)) return;
   ticks.enqueue(tick);
   gateway.publish(tick);
   if (tick.quote) { gateway.publishOrderFlow(orderFlow.update(tick)); candleFlow.add(tick); }
-}, (e) => forwardEvents.event(e.type === 'CONNECTED' ? 'WS_CONNECTED' : 'WS_DISCONNECTED', { code: e.code ?? null }));
+}, (e) => {
+  forwardEvents.event(e.type === 'CONNECTED' ? 'WS_CONNECTED' : 'WS_DISCONNECTED', { code: e.code ?? null });
+  try { capture?.onStreamEvent(e); } catch { /* best-effort */ }
+});
 const rest = new SahiRestMarketDataProvider(auth);
+const instruments = new SahiInstrumentProvider();
+if (config.ORDERFLOW_CAPTURE) {
+  if (config.ORDERFLOW_CAPTURE_UNDERLYING_ID && config.ORDERFLOW_CAPTURE_VIX_ID) {
+    capture = new OrderflowCapture(
+      captureDeps({ rest, stream, auth, instruments, log: (msg, extra) => app.log.info(extra ?? {}, msg), warn: (msg, extra) => app.log.warn(extra ?? {}, msg) }),
+      { rootDir: config.ORDERFLOW_CAPTURE_DIR, underlyingId: config.ORDERFLOW_CAPTURE_UNDERLYING_ID, vixId: config.ORDERFLOW_CAPTURE_VIX_ID });
+  } else app.log.warn('ORDERFLOW_CAPTURE=true but ORDERFLOW_CAPTURE_UNDERLYING_ID / ORDERFLOW_CAPTURE_VIX_ID are not set — capture stays off.');
+}
 marketFlow = new MarketFlowService({ rest, stream, gateway, settings, log: (msg, extra) => app.log.info(extra ?? {}, msg) });
 const strategies = new StrategyService(rest, gateway, orderFlow);
 const ctx: AppContext = {
-  instruments: new SahiInstrumentProvider(),
+  instruments,
   stream,
   rest,
   gateway,
@@ -139,6 +160,7 @@ autoPaperRoutes(app, ctx);
 straddleRoutes(app, ctx);
 breakOiRoutes(app, ctx);
 timeMachineRoutes(app, ctx);
+captureRoutes(app, () => capture?.status() ?? { enabled: false });
 if (webStaticRoutes(app, config.WEB_DIST_DIR)) app.log.info({ dir: config.WEB_DIST_DIR }, 'Serving the built web UI');
 
 await app.listen({ port: config.PORT, host: '127.0.0.1' });
@@ -148,6 +170,7 @@ ctx.heatmap.start();
 void ctx.autoPaper.start().catch(error => app.log.error({ err: error }, 'Auto paper engine failed to start'));
 void ctx.straddle.start().catch(error => app.log.error({ err: error }, 'Straddle paper engine failed to start'));
 void ctx.breakOi.start().catch(error => app.log.error({ err: error }, 'Range-break + OI paper engine failed to start'));
+if (capture) { try { capture.start(); app.log.info({ dir: config.ORDERFLOW_CAPTURE_DIR }, 'Order-flow capture enabled'); } catch (error) { app.log.error({ err: error }, 'Order-flow capture failed to start'); } }
 
 if (!appAuth.status(undefined).passwordSet) app.log.warn('No app password yet — set APP_DEFAULT_PASSWORD (8+ characters) in .env and restart to create it.');
 if (!appAuth.status(undefined).recovery.configured) app.log.warn('Forgot-password emails are off — set APP_RECOVERY_EMAIL, SMTP_USER and SMTP_PASS in .env.');
@@ -173,6 +196,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     ctx.autoPaper.stop();
     ctx.straddle.stop();
     ctx.breakOi.stop();
+    await capture?.stop().catch(() => undefined);
     stream.stop();
     gateway.close();
     ticks.stop();

@@ -18,6 +18,8 @@
     "forward:replay": "tsx src/cli/forward-replay.ts",
     "forward:report": "tsx src/cli/forward-report.ts",
     "risk": "tsx src/cli/risk.ts",
+    "capture:report": "tsx src/cli/capture-report.ts",
+    "capture:simulate": "tsx src/cli/capture-simulate.ts",
     "autotrade:backtest": "tsx src/cli/autotrade-backtest.ts"
   },
   "dependencies": {

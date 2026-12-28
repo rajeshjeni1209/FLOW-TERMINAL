@@ -5,6 +5,7 @@ import { api, isAbort } from '../lib/api';
 import { compactQty, inr, istTime, qty } from '../lib/format';
 import { DepthPanel, OrderFlowPanel } from './MarketDepth';
 import { Footprint } from './Footprint';
+import { CapturePanel } from './CapturePanel';
 import { Badge, Empty, Panel, Segmented } from './ui';
 
 const IST_OFFSET_S = 19_800;
@@ -62,7 +63,7 @@ export function OrderFlowView({ instrument, tick, snapshot, mode, onDepthMode, n
 
   const rows = [...(data?.candles ?? [])].reverse().slice(0, 40);
   const anyDepth = data?.candles.some(c => c.depth) ?? false;
-  return <div className="of-grid">
+  return <><CapturePanel /><div className="of-grid">
     <Panel title="Order flow per candle" className="of-main"
       badge={<><Badge kind="info" title="Buy/sell split against the previous best bid/ask (tick rule without depth) from quote volume changes — not exchange trade-side data">ESTIMATED</Badge>{data && !anyDepth ? <Badge kind="warn" title="Without DEPTH ticks the book columns use total buy/sell quantity">no depth yet</Badge> : null}</>}
       actions={<><Segmented label="View" options={VIEWS} value={view} onChange={setView} /><Segmented label="Candle size" options={SIZES} value={size} onChange={setSize} /></>}>
@@ -91,5 +92,5 @@ export function OrderFlowView({ instrument, tick, snapshot, mode, onDepthMode, n
       <DepthPanel tick={tick} mode={mode} onDepthMode={onDepthMode} />
       {snapshot ? <OrderFlowPanel snapshot={snapshot} mode={mode} /> : <Panel title="Order flow"><Empty>Waiting for quote ticks…</Empty></Panel>}
     </div>
-  </div>;
+  </div></>;
 }

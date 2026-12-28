@@ -18,6 +18,8 @@
     "options:archive": "npm run options:archive -w @flow/server --",
     "rr-study": "npm run rr-study -w @flow/server --",
     "forward:replay": "npm run forward:replay -w @flow/server --",
+    "capture:report": "npm run capture:report -w @flow/server --",
+    "capture:simulate": "npm run capture:simulate -w @flow/server --",
     "forward:report": "npm run forward:report -w @flow/server --",
     "risk": "npm run risk -w @flow/server --",
     "autotrade:backtest": "npm run autotrade:backtest -w @flow/server --",
