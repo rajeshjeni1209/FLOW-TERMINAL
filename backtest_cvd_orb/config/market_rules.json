@@ -1,0 +1,54 @@
+{
+  "_about": "Dated market rules for NIFTY index options, used by the backtest. Every value has an effective date and a source. status: VERIFIED = read in the official document; SECONDARY = official number reported by exchange/broker/press pages, official PDF not readable from here; ASSUMPTION = not a statutory value.",
+  "lotSize": {
+    "_rule": "Lot size belongs to the CONTRACT (its expiry date), not the trade date. First matching row wins (expiry between fromExpiry and toExpiry, inclusive).",
+    "rows": [
+      { "fromExpiry": "2021-07-01", "toExpiry": "2024-04-25", "lot": 50, "status": "SECONDARY", "source": "NIFTY lot 50 until the April 2024 monthly expiry: NSE circular of 2024-04-02 (via https://zerodha.com/marketintel/bulletin/375282/revision-in-lot-size-of-index-derivative-contracts-2 and https://fyers.in/notice-board/revision-in-lot-size-for-index-derivative-contracts-from-26th-april-2024/)" },
+      { "fromExpiry": "2024-04-26", "toExpiry": "2024-12-26", "lot": 25, "status": "SECONDARY", "source": "Revised to 25 for all NIFTY contracts trading from 2024-04-26 except the April 2024 monthly (same sources as above); last weekly with 25 per NSE/FAOP/64625" },
+      { "fromExpiry": "2025-01-02", "toExpiry": "2025-01-23", "lot": 75, "status": "VERIFIED", "source": "https://nsearchives.nseindia.com/content/circulars/FAOP64625.pdf (NSE/FAOP/64625, 2024-10-18): first weekly expiry with revised lot 02-Jan-2025" },
+      { "fromExpiry": "2025-01-30", "toExpiry": "2025-01-30", "lot": 25, "status": "VERIFIED", "source": "NSE/FAOP/64625 annexure: 30-Jan-2025 monthly = last monthly expiry with existing lot size (25)" },
+      { "fromExpiry": "2025-02-06", "toExpiry": "2025-12-30", "lot": 75, "status": "VERIFIED", "source": "NSE/FAOP/64625 (first monthly with 75: 27-Feb-2025) and https://nsearchives.nseindia.com/content/circulars/FAOP70616.pdf (NSE/FAOP/70616: existing lot 75 applies to weekly and monthly contracts till 30-Dec-2025 expiry)" },
+      { "fromExpiry": "2026-01-06", "toExpiry": "2099-12-31", "lot": 65, "status": "VERIFIED", "source": "NSE/FAOP/70616 (2025-10-03): NIFTY 75 -> 65, first weekly expiry with revised lot 06-Jan-2026, first monthly 27-Jan-2026" }
+    ]
+  },
+  "weeklyExpiry": {
+    "_rule": "Weekly expiry weekday by contract expiry date; if that day is not a trading day, the expiry moves to the previous trading day. Trading days = days with a Sahi NIFTY daily candle (data/sahi_nifty_1d.json).",
+    "rows": [
+      { "fromExpiry": "2021-01-01", "toExpiry": "2025-08-31", "weekday": "Thu", "status": "VERIFIED", "source": "https://nsearchives.nseindia.com/content/circulars/FAOP68747.pdf (NSE/FAOP/68747, 2025-06-25): current expiry day Thursday; contracts expiring on/before 2025-08-31 unchanged" },
+      { "fromExpiry": "2025-09-01", "toExpiry": "2099-12-31", "weekday": "Tue", "status": "VERIFIED", "source": "NSE/FAOP/68747: NIFTY weekly revised to Tuesday for contracts expiring on/after 2025-09-01 (first new weekly 02-Sep-25)" }
+    ]
+  },
+  "nonRegularSessions": {
+    "_rule": "Special sessions that are not regular trading days (no regular expiry, excluded from the backtest). Identified from the dataset session times.",
+    "rows": [
+      { "date": "2022-10-24", "what": "Diwali Muhurat (18:15-19:15 only)" },
+      { "date": "2023-11-12", "what": "Diwali Muhurat, Sunday (18:15-19:15 only)" },
+      { "date": "2024-03-02", "what": "Saturday DR-site special session (09:15-12:30, two short slots)" },
+      { "date": "2024-11-01", "what": "Diwali Muhurat (18:00-19:00 only)" },
+      { "date": "2025-10-21", "what": "Diwali Muhurat (13:45-14:45; the regular session was a holiday)" },
+      { "date": "2026-11-08", "what": "Sunday session 14:20-15:39 in the dataset, presumably Muhurat (UNVERIFIED)" }
+    ]
+  },
+  "sttOptionSellPctOfPremium": {
+    "rows": [
+      { "from": "2016-06-01", "to": "2023-03-31", "pct": 0.05, "status": "SECONDARY", "source": "Rate before Finance Act 2023, stated as the old rate in https://archives.nseindia.com/content/circulars/FATAX56235.pdf (NSE STT circular, 2023)" },
+      { "from": "2023-04-01", "to": "2024-09-30", "pct": 0.0625, "status": "SECONDARY", "source": "Finance Act 2023 (No. 8 of 2023): https://archives.nseindia.com/content/circulars/FATAX56235.pdf ; https://www.nseindia.com/products-services/equity-derivatives-securities-transaction-tax" },
+      { "from": "2024-10-01", "to": "2026-03-31", "pct": 0.1, "status": "SECONDARY", "source": "Finance (No.2) Act 2024: https://msei.in/SX-Content/Circulars/2024/October/Circular-16075.pdf ; https://taxguru.in/?p=924984" },
+      { "from": "2026-04-01", "to": "2099-12-31", "pct": 0.15, "status": "SECONDARY", "source": "Finance Act 2026 (Budget 2026-27), transactions on/after 2026-04-01: https://taxguru.in/income-tax/stt-rates-futures-options-hiked-1st-april-2026.html ; https://rhnvrm.github.io/stock-market-circulars/circulars/nse/2026/nse-2026-03-31-2f6e7cf0d5f77d5f-changes-in-rates-of-securities-transaction-tax" }
+    ]
+  },
+  "nseOptionTxnPctOfPremium": {
+    "_rule": "Exchange transaction charge on premium turnover, both sides, top-slab/flat rate as passed on by discount brokers. Includes the IPFT contribution where it was separate. 'alt' is the second plausible value used where the official document could not be read.",
+    "rows": [
+      { "from": "2021-01-01", "to": "2023-03-31", "pct": 0.053, "status": "VERIFIED", "source": "https://nsearchives.nseindia.com/content/circulars/FA56129.pdf : existing rate Rs 53.00 per lakh of premium (first slab) before 2023-04-01" },
+      { "from": "2023-04-01", "to": "2024-09-30", "pct": 0.0505, "status": "VERIFIED", "source": "NSE/FA/56129 (2023-03-24): revised Rs 50.00 per lakh (first slab) + IPFT Rs 50 per crore of premium (0.0005 %), effective 2023-04-01" },
+      { "from": "2024-10-01", "to": "2026-02-28", "pct": 0.03503, "alt": 0.0418, "status": "SECONDARY", "source": "Uniform flat rate after SEBI/HO/MRD/TPD-1/P/CIR/2024/92; NSE/FA/64323 (2024-09-27) not downloadable (404). 0.03503 % per https://zerodha.com/z-connect/business-updates/revision-in-exchange-transaction-charges-and-securities-transaction-tax-from-october-1-2024 ; alt 0.0418 % appears in https://zerodha.com/marketintel/bulletin/391488/revision-in-transactions-charges-from-1st-october-2024 (search snippet)" },
+      { "from": "2026-03-01", "to": "2099-12-31", "pct": 0.03503, "alt": 0.03553, "status": "UNVERIFIED", "source": "NSE/FA/73061 (2026-02-27, effective 2026-03-01) https://nsearchives.nseindia.com/content/circulars/FA73061.pdf timed out; an unofficial mirror lists Rs 3,552 + IPFT 1 per crore (0.03553 %). Base keeps 0.03503 %." }
+    ]
+  },
+  "sebiFeePerCrore": { "value": 10, "status": "SECONDARY", "source": "SEBI turnover fee Rs 10 per crore (both sides), in every broker charge schedule since 2020-06-01; SEBI circular not retrieved" },
+  "stampDutyBuyPct": { "value": 0.003, "status": "SECONDARY", "source": "Indian Stamp Act amendments effective 2020-07-01, options 0.003 % buy side: https://pib.gov.in/PressReleasePage.aspx?PRID=1635399 ; https://rsdebate.nic.in/bitstream/123456789/715395/1/PQ_253_09032021_U1643_p216_p217.pdf" },
+  "gstPct": { "value": 18, "status": "SECONDARY", "source": "GST 18 % on brokerage + exchange transaction charges + SEBI fee (standard rate for financial services)" },
+  "brokeragePerOrder": { "value": 20, "status": "ASSUMPTION", "source": "Not statutory. Flat Rs 20 per executed order (common discount-broker cap). Sahi's own brokerage not verified." },
+  "slippageScenariosPremiumPointsPerSide": [0.5, 1, 2]
+}

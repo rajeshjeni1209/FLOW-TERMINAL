@@ -1,0 +1,6 @@
+{
+  "name": "backtest-cvd-orb",
+  "private": true,
+  "type": "module",
+  "description": "Standalone NIFTY ORB/CVD backtest (not an npm workspace). Run with the root node_modules (tsx, vitest)."
+}
