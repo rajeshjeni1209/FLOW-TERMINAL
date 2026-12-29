@@ -216,6 +216,17 @@ describe('order-flow capture service', () => {
     await h.cap.stop();
   });
 
+  it('does not count the quiet time before 09:15 as a gap', async () => {
+    const h = harness();
+    h.setNow(T('09:00')); await h.cap.step(h.now);
+    h.cap.onTick(tick(901, T('09:08'), 2_500_000)); // last pre-open tick
+    h.setNow(T('09:15')); await h.cap.step(h.now);
+    expect(h.alerts).toEqual([]);
+    h.setNow(T('09:16', 1)); await h.cap.step(h.now); // still silent 61 s after the open
+    expect(h.alerts.filter(a => a.startsWith('FUT_GAP_'))).toHaveLength(1);
+    await h.cap.stop();
+  });
+
   it('retries setup until the token/REST works, then becomes ready', async () => {
     let up = false;
     const h = harness({ futures: async () => { if (!up) throw new Error('401'); return [{ id: 901, symbol: 'F1', expiry: '2027-01-27', lotSize: 65 }]; } });

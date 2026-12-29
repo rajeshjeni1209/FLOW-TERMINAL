@@ -395,10 +395,12 @@ export class OrderflowCapture {
     const market = now >= at(OPEN) && now < at(CLOSE);
     if (now >= at(FIRST_ALERT) && now < at(CLOSE) && this.futures.every(f => f.ticks === 0))
       this.raise('NO_FUT_TICKS_0916', `No futures ticks by 09:16 IST on ${this.day} (or the exchange is closed today).`);
-    if (market && this.lastFutTickAt != null && now - this.lastFutTickAt > NO_TICK_ALERT_MS && !this.gapAlerted) {
+    // Futures go quiet between the pre-open and 09:15, so silence is counted from the open at the earliest.
+    const quietSince = this.lastFutTickAt == null ? null : Math.max(this.lastFutTickAt, at(OPEN));
+    if (market && quietSince != null && now - quietSince > NO_TICK_ALERT_MS && !this.gapAlerted) {
       this.gapAlerted = true;
-      this.event('FUT_TICK_GAP', { since: this.lastFutTickAt });
-      this.raise(`FUT_GAP_${this.lastFutTickAt}`, `No futures ticks for ${Math.round((now - this.lastFutTickAt) / 1000)} s during market hours.`);
+      this.event('FUT_TICK_GAP', { since: quietSince });
+      this.raise(`FUT_GAP_${this.lastFutTickAt}`, `No futures ticks for ${Math.round((now - quietSince) / 1000)} s during market hours.`);
     }
     if (now - this.lastTokenCheck >= 60_000) {
       this.lastTokenCheck = now;
